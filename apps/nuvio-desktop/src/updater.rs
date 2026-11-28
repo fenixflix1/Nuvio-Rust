@@ -377,6 +377,40 @@ async fn download_update_to(
     Ok(())
 }
 
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn cached_android_apk_matches(
+    apk_path: &Path,
+    meta_path: &Path,
+    asset_url: &str,
+    expected_size: Option<u64>,
+) -> bool {
+    use std::io::Read;
+
+    let Ok(recorded_url) = std::fs::read_to_string(meta_path) else {
+        return false;
+    };
+    if recorded_url.trim() != asset_url.trim() {
+        return false;
+    }
+    let Ok(meta) = std::fs::metadata(apk_path) else {
+        return false;
+    };
+    let len = meta.len();
+    if let Some(exp) = expected_size.filter(|&s| s > 0)
+        && len != exp
+    {
+        return false;
+    }
+    let Ok(mut f) = File::open(apk_path) else {
+        return false;
+    };
+    let mut head = [0u8; 4];
+    if f.read_exact(&mut head).is_err() {
+        return false;
+    }
+    validate_downloaded_binary(&head, len, "android").is_ok()
+}
+
 pub async fn download_and_install_update(
     app: &AppHandle,
     cache_dir: &Path,
@@ -474,11 +508,27 @@ pub async fn download_and_install_update(
     {
         // O APK fica no cache do app porque o instalador do sistema só lê o
         // arquivo depois que o intent é aceito (FileProvider no manifest).
-        let apk_path = cache_dir.join("updates").join("nuvio-update.apk");
+        let updates_dir = cache_dir.join("updates");
+        let apk_path = updates_dir.join("nuvio-update.apk");
+        let meta_path = updates_dir.join("nuvio-update.meta");
+        if cached_android_apk_matches(&apk_path, &meta_path, asset_url, expected_size) {
+            let total_bytes = std::fs::metadata(&apk_path).map(|m| m.len()).unwrap_or(0);
+            let _ = app.emit(
+                "app:update_progress",
+                AppUpdateProgress {
+                    downloaded_bytes: total_bytes,
+                    total_bytes,
+                    percent: 100.0,
+                },
+            );
+            return crate::android_apk::install_apk(&apk_path);
+        }
         if let Err(err) = download_update_to(app, asset_url, &apk_path, expected_size).await {
             let _ = std::fs::remove_file(&apk_path);
+            let _ = std::fs::remove_file(&meta_path);
             return Err(err);
         }
+        let _ = std::fs::write(&meta_path, asset_url.trim());
         crate::android_apk::install_apk(&apk_path)
     }
 
@@ -496,8 +546,8 @@ pub async fn download_and_install_update(
 #[cfg(test)]
 mod tests {
     use super::{
-        GitHubAsset, is_allowed_download_url, is_newer_version, parse_semver,
-        select_platform_asset, validate_downloaded_binary,
+        GitHubAsset, cached_android_apk_matches, is_allowed_download_url, is_newer_version,
+        parse_semver, select_platform_asset, validate_downloaded_binary,
     };
 
     #[test]
@@ -576,5 +626,25 @@ mod tests {
             select_platform_asset(&assets, "android", "x86_64").map(|a| a.name.as_str()),
             Some("Nuvio-Android-universal.apk")
         );
+    }
+
+    #[test]
+    fn reuses_cached_android_apk_only_when_url_size_and_header_match() {
+        let dir = std::env::temp_dir().join(format!("nuvio-apk-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let apk = dir.join("nuvio-update.apk");
+        let meta = dir.join("nuvio-update.meta");
+        let url = "https://github.com/fenixflix1/Nuvio-Rust/releases/download/v0.0.9/Nuvio-Android-arm64.apk";
+
+        let mut payload = vec![b'P', b'K', 0x03, 0x04];
+        payload.resize(super::MIN_BINARY_BYTES as usize + 16, 0u8);
+        std::fs::write(&apk, &payload).unwrap();
+        std::fs::write(&meta, url).unwrap();
+
+        assert!(cached_android_apk_matches(&apk, &meta, url, Some(payload.len() as u64)));
+        assert!(!cached_android_apk_matches(&apk, &meta, url, Some(payload.len() as u64 + 1)));
+        assert!(!cached_android_apk_matches(&apk, &meta, "https://github.com/other/app.apk", None));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

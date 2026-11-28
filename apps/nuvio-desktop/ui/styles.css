@@ -1776,6 +1776,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus-ring); }
 }
 /* Header flutuante dos detalhes: só no celular (ver @media max-width:760px) */
 .detail-floating-header { display: none; }
+.library-mobile-filters { display: none; }
+.mobile-filter-sheet-backdrop { display: none; }
+.player-mobile-center-bar { display: none; }
+.player-mobile-seek-pulse { display: none; }
 /* Ações extras: soltas na fileira no desktop, atrás do "⋯" no celular */
 .detail-more-actions { display: contents; }
 .detail-more-toggle { display: none; }
@@ -5555,8 +5559,318 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
   }
 
   /* Main navigation: bottom bar with safe-area padding; compact topnav if enabled */
-  .desktop-shell { flex-direction: column-reverse; }
+  .desktop-shell { position: relative; flex-direction: column-reverse; }
   .desktop-shell.top-nav-mode { flex-direction: column; }
+  .main-viewport {
+    padding-bottom: calc(86px + env(safe-area-inset-bottom));
+  }
+  .desktop-shell.top-nav-mode .main-viewport {
+    padding-bottom: 24px;
+  }
+
+  /* Barra inferior em pílula flutuante retrátil no scroll (NavigationBar.kt) */
+  .desktop-sidebar {
+    position: fixed;
+    left: 20px;
+    right: 20px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    z-index: 35;
+    width: auto !important;
+    height: auto;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-evenly;
+    padding: 6px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(28, 28, 30, 0.84);
+    -webkit-backdrop-filter: blur(22px);
+    backdrop-filter: blur(22px);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+    transition: left 300ms cubic-bezier(0.2, 0, 0, 1), right 300ms cubic-bezier(0.2, 0, 0, 1), padding 300ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .desktop-sidebar.nav-collapsed {
+    left: 54px;
+    right: 54px;
+    padding: 5px 10px;
+  }
+  .sidebar-nav {
+    position: static;
+    transform: none;
+    flex-direction: row;
+    flex: 1;
+    justify-content: space-evenly;
+    align-items: center;
+  }
+  .sidebar-profile-trigger, .sidebar-item {
+    width: auto;
+    height: auto;
+    min-height: 44px;
+    padding: 4px 10px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border-radius: 999px;
+    transition: min-height 300ms cubic-bezier(0.2, 0, 0, 1), padding 300ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .desktop-sidebar.nav-collapsed .sidebar-profile-trigger,
+  .desktop-sidebar.nav-collapsed .sidebar-item {
+    min-height: 36px;
+    padding: 2px 8px;
+    gap: 0;
+  }
+  .sidebar-icon-slot { width: 28px; height: 28px; border-radius: 999px; }
+  .nav-svg { width: 20px; height: 20px; }
+  /* Ícone + label na pílula inferior (encolhe suavemente ao rolar para baixo) */
+  .sidebar-label {
+    display: block;
+    opacity: 1;
+    max-height: 14px;
+    overflow: hidden;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: 0.01em;
+    transition: opacity 220ms cubic-bezier(0.2, 0, 0, 1), max-height 260ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .desktop-sidebar.nav-collapsed .sidebar-label {
+    opacity: 0;
+    max-height: 0;
+  }
+
+  .padded-page {
+    padding: calc(18px + env(safe-area-inset-top)) var(--page-inset) 24px;
+  }
+
+  /* Header da Biblioteca fixo e compacto com chips horizontais (LibraryScreen.kt) */
+  .library-header-stack {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    margin: calc(-1 * (18px + env(safe-area-inset-top))) calc(-1 * var(--page-inset)) 10px;
+    padding: calc(12px + env(safe-area-inset-top)) var(--page-inset) 10px;
+    background: color-mix(in srgb, var(--bg) 94%, transparent);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  }
+  .library-header-stack .library-top-header { margin-bottom: 10px; gap: 8px; flex-wrap: nowrap; }
+  .library-header-stack .library-top-header h2 { font-size: 24px; font-weight: 800; letter-spacing: -0.4px; }
+  .library-header-stack .nv-mini-btn {
+    padding: 6px 10px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+  #library-panel-saved > .library-controls-row { display: none; }
+  .library-mobile-filters {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .library-filter-chip-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .library-filter-chip-row::-webkit-scrollbar { display: none; }
+  .library-filter-chip {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .library-filter-chip.active {
+    background: color-mix(in srgb, var(--accent) 16%, var(--bg-card));
+    border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+  .library-filter-chip-caret { font-size: 11px; opacity: 0.72; }
+  .library-shelf-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .library-shelf-header .library-shelf-title { margin: 0; }
+  .poster-grid,
+  .library-shelf-section .poster-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+  }
+
+  /* Bottom sheet para os filtros em chip da Biblioteca */
+  .mobile-filter-sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    align-items: flex-end;
+    background: rgba(0, 0, 0, 0.6);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    animation: nvFadeIn 180ms ease both;
+  }
+  .mobile-filter-sheet-backdrop.hidden { display: none; }
+  .mobile-filter-sheet {
+    width: 100%;
+    max-height: 70dvh;
+    background: var(--bg-elevated);
+    border-top-left-radius: 24px;
+    border-top-right-radius: 24px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 10px 16px calc(18px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow: hidden;
+    animation: nvSheetUp 260ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+  .mobile-filter-sheet-handle {
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.24);
+    margin: 2px auto 4px;
+  }
+  .mobile-filter-sheet-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text-primary);
+    padding: 0 4px;
+  }
+  .mobile-filter-sheet-options {
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .mobile-filter-option {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 14px;
+    border: 0;
+    border-radius: 14px;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 14.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .mobile-filter-option.active {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  /* Hero & shelves (Mobile centered poster hero matching Nuvio Mobile) */
+  .hero-frame {
+    /* Reserva dinâmica controlada pelo JS para mostrar Continuar Assistindo na primeira dobra */
+    height: var(--mobile-hero-height, clamp(360px, 82dvh, 760px));
+    border-radius: 0 0 28px 28px;
+    cursor: pointer;
+    touch-action: pan-y;
+    transform-origin: 50% 0%;
+  }
+  .hero-bg {
+    transform: translateZ(0);
+    transform-origin: 50% 0%;
+    object-position: center top;
+    will-change: transform, opacity;
+  }
+  .hero-scrim-left { display: none; }
+  .hero-scrim-bottom {
+    height: 68%;
+    background: linear-gradient(
+      to top,
+      var(--bg) 0%,
+      color-mix(in srgb, var(--bg) 82%, transparent) 38%,
+      transparent 100%
+    );
+  }
+  .hero-circle-top-right { display: none; }
+  .hero-content {
+    left: var(--page-inset);
+    right: var(--page-inset);
+    width: auto;
+    bottom: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .hero-logo { max-height: 70px; max-width: min(280px, 78vw); margin: 0 auto 10px; }
+  .hero-title { font-size: 30px; font-weight: 800; margin-bottom: 10px; }
+  .hero-meta-row {
+    justify-content: center;
+    margin-bottom: 10px;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .hero-meta-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .hero-meta-dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.7);
+    flex-shrink: 0;
+  }
+  .hero-desc { display: none; }
+  .hero-actions { display: none; }
+  .hero-dots { display: none; }
+  .hero-dots-inline {
+    display: flex;
+    position: static;
+    justify-content: center;
+    margin-top: 8px;
+  }
+
+  /* Prateleiras no padrão do Nuvio Mobile: título limpo + pílula compacta 32dp */
+  .shelf-title-btn .muted { display: none; }
+  .view-all-pill {
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+  }
+
+  /* Card igual ao Nuvio Mobile (Android): 126x189 dp, raio 12 e 10dp de espaço */
+  .poster-card { width: 126px; contain-intrinsic-size: 126px 189px; }
+  .shelf-row { gap: 10px; }
+  .cw-card { width: 247px; contain-intrinsic-size: 247px 139px; }
+  .cw-card.cw-wide { width: min(300px, 80vw); }
+  .cw-card.cw-poster { width: 126px; }
+  .trailer-card { width: 220px; }
+  .detail-landscape-card { width: 210px; }
   .desktop-topnav {
     height: auto;
     padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
@@ -5578,119 +5892,6 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
     min-width: min(248px, calc(100vw - 24px));
     max-width: calc(100vw - 24px);
   }
-
-  .desktop-sidebar {
-    width: 100% !important;
-    height: calc(62px + env(safe-area-inset-bottom));
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-around;
-    padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
-    border-right: 0;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-  }
-  .sidebar-nav {
-    position: static;
-    transform: none;
-    flex-direction: row;
-    flex: 1;
-    justify-content: space-around;
-  }
-  .sidebar-profile-trigger, .sidebar-item {
-    width: auto;
-    height: 48px;
-    padding: 0 8px;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-  }
-  .sidebar-icon-slot { width: 30px; height: 30px; border-radius: 10px; }
-  .nav-svg { width: 21px; height: 21px; }
-  /* Ícone + label na barra inferior (o oficial mostra a label e a encolhe no scroll) */
-  .sidebar-label {
-    display: block;
-    opacity: 1;
-    font-size: 10px;
-    font-weight: 600;
-    line-height: 1;
-    letter-spacing: 0.01em;
-  }
-
-  .padded-page {
-    padding: calc(18px + env(safe-area-inset-top)) var(--page-inset) 24px;
-  }
-
-  /* Header da Biblioteca fixo, com os chips de fonte (padrão do Nuvio Mobile) */
-  .library-header-stack {
-    position: sticky;
-    top: 0;
-    z-index: 6;
-    margin: calc(-1 * (18px + env(safe-area-inset-top))) calc(-1 * var(--page-inset)) 12px;
-    padding: calc(12px + env(safe-area-inset-top)) var(--page-inset) 10px;
-    background: color-mix(in srgb, var(--bg) 94%, transparent);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-  }
-  .library-header-stack .library-top-header { margin-bottom: 10px; gap: 8px; flex-wrap: wrap; }
-  .library-header-stack .library-top-header h2 { font-size: 22px; }
-  .library-header-stack .nv-mini-btn { font-size: 12px; padding: 6px 10px; }
-
-  /* Hero & shelves (Mobile centered poster hero matching Nuvio Mobile) */
-  .hero-frame {
-    /* 0.82 da viewport, entre 360 e 760 (MOBILE_HERO_* do Nuvio Mobile) */
-    height: clamp(360px, 82dvh, 760px);
-    border-radius: 0 0 28px 28px;
-  }
-  .hero-bg { transform: none; object-position: center top; }
-  .hero-scrim-left { display: none; }
-  .hero-scrim-bottom {
-    height: 66%;
-    background: linear-gradient(
-      to top,
-      var(--bg) 0%,
-      color-mix(in srgb, var(--bg) 82%, transparent) 36%,
-      transparent 100%
-    );
-  }
-  .hero-circle-top-right { display: none; }
-  .hero-content {
-    left: var(--page-inset);
-    right: var(--page-inset);
-    width: auto;
-    bottom: 40px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-  }
-  .hero-logo { max-height: 70px; max-width: min(280px, 78vw); margin: 0 auto 10px; }
-  .hero-title { font-size: 30px; font-weight: 800; margin-bottom: 10px; }
-  .hero-meta-row { justify-content: center; margin-bottom: 14px; }
-  .hero-desc { display: none; }
-  .hero-actions { justify-content: center; }
-  .hero-actions .btn-accent {
-    height: 42px;
-    padding-inline: 24px;
-    background: #FFFFFF;
-    color: #111111;
-    font-weight: 700;
-  }
-  .hero-dots { display: none; }
-  .hero-dots-inline {
-    display: flex;
-    position: static;
-    justify-content: center;
-    margin-top: 12px;
-  }
-
-  /* Card igual ao Nuvio Mobile (Android): 126x189 dp, raio 12 e 10dp de espaço */
-  .poster-card { width: 126px; contain-intrinsic-size: 126px 189px; }
-  .shelf-row { gap: 10px; }
-  .cw-card { width: 220px; contain-intrinsic-size: 220px 124px; }
-  .trailer-card { width: 220px; }
-  .detail-landscape-card { width: 210px; }
 
   /* Details screen + Mobile Seasons & Episodes list */
   .detail-hero {
@@ -6131,20 +6332,163 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
   .nv-provider .service-fields { padding: 8px 16px 18px; }
   .addons-overview-card { padding: 14px 8px; }
 
-  /* Player view */
-  .player-shell { height: 100vh; height: 100dvh; width: 100%; }
+  /* Player view (Mobile overlay controls + double-tap seek pulse matching PlayerControls.kt) */
+  .player-shell {
+    position: relative;
+    height: 100vh;
+    height: 100dvh;
+    width: 100%;
+    overflow: hidden;
+  }
+  .player-video-stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    flex: 1 1 auto;
+  }
   .player-topbar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 10;
     height: auto;
-    min-height: 52px;
-    padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+    min-height: 56px;
+    padding: calc(10px + env(safe-area-inset-top)) 12px 18px;
     gap: 8px;
     flex-wrap: wrap;
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0.38) 68%, transparent);
+    border-bottom: 0;
+    transition: opacity 200ms ease, transform 220ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .player-topbar-left { flex: 1 1 auto; min-width: 0; gap: 10px; }
+  .player-title {
+    font-size: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .player-sub {
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .player-topbar-right {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .player-select {
+    min-width: 0;
+    max-width: 128px;
+    padding: 5px 24px 5px 10px;
+    font-size: 11.5px;
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.16);
   }
   .player-bottombar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 10;
     height: auto;
-    padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+    padding: 20px 14px calc(14px + env(safe-area-inset-bottom));
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.86), rgba(0, 0, 0, 0.44) 68%, transparent);
+    border-top: 0;
+    transition: opacity 200ms ease, transform 220ms cubic-bezier(0.2, 0, 0, 1);
   }
-  .player-controls-row { flex-wrap: wrap; gap: 10px; }
+  .player-controls-row { display: none; }
+  .player-mobile-center-bar {
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 34px;
+    pointer-events: none;
+    transition: opacity 200ms ease, transform 220ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .player-mobile-center-btn {
+    pointer-events: auto;
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(0, 0, 0, 0.46);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 140ms ease, background 140ms ease;
+  }
+  .player-mobile-center-btn.primary {
+    width: 66px;
+    height: 66px;
+    background: rgba(255, 255, 255, 0.92);
+    color: #111111;
+    border-color: transparent;
+  }
+  .player-mobile-center-btn:active { transform: scale(0.92); }
+  .player-shell.mobile-controls-hidden .player-topbar {
+    opacity: 0;
+    transform: translateY(-14px);
+    pointer-events: none;
+  }
+  .player-shell.mobile-controls-hidden .player-bottombar {
+    opacity: 0;
+    transform: translateY(14px);
+    pointer-events: none;
+  }
+  .player-shell.mobile-controls-hidden .player-mobile-center-bar {
+    opacity: 0;
+    transform: scale(0.94);
+    pointer-events: none;
+  }
+  .player-shell.mobile-controls-hidden .player-mobile-center-btn {
+    pointer-events: none;
+  }
+  .player-mobile-seek-pulse {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    top: 50%;
+    z-index: 9;
+    padding: 10px 18px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.65);
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-50%) scale(0.86);
+    transition: opacity 180ms ease, transform 220ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .player-mobile-seek-pulse.left { left: 16%; }
+  .player-mobile-seek-pulse.right { right: 16%; }
+  .player-mobile-seek-pulse.is-active {
+    opacity: 1;
+    transform: translateY(-50%) scale(1);
+  }
+  .detail-floating-save {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    font-size: 17px;
+    font-weight: 700;
+  }
+  .detail-screen-bg { transform-origin: 50% 0%; }
+  .detail-body-section.mobile-entering {
+    animation: nvFadeIn 340ms cubic-bezier(0.5, 0, 0.14, 1) both;
+  }
 
   /* Calendar */
   .library-calendar-shell { padding: 16px 14px 18px; border-radius: 20px; }
@@ -6206,6 +6550,21 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
 @keyframes cal-shimmer {
   100% { transform: translateX(100%); }
 }
+@keyframes nvFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes nvSheetUp {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.nv-card-disintegrating {
+  pointer-events: none;
+  transition: opacity 420ms cubic-bezier(0.2, 0, 0, 1), transform 420ms cubic-bezier(0.2, 0, 0, 1), filter 420ms ease;
+  opacity: 0 !important;
+  transform: translateY(-10px) scale(0.84) !important;
+  filter: blur(6px);
+}
 
 /* Respeita quem desligou animações no sistema */
 @media (prefers-reduced-motion: reduce) {
@@ -6214,6 +6573,9 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
   .hero-content > *,
   .detail-hero-content > *,
   .detail-screen-bg,
+  .detail-body-section.mobile-entering,
+  .mobile-filter-sheet,
+  .mobile-filter-sheet-backdrop,
   .cal-skeleton-cell::after,
   .cal-skeleton-row::after {
     animation: none;
@@ -6225,7 +6587,14 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
     transition: none;
   }
   .hero-dot,
-  .detail-synopsis {
+  .detail-synopsis,
+  .desktop-sidebar,
+  .sidebar-label,
+  .player-topbar,
+  .player-bottombar,
+  .player-mobile-center-bar,
+  .player-mobile-seek-pulse,
+  .nv-card-disintegrating {
     transition: none;
   }
 }

@@ -1378,7 +1378,14 @@ document.getElementById('poster-context-overlay').addEventListener('click', (e) 
   if (e.target.id === 'poster-context-overlay') closeContextMenu();
 });
 
-function openPosterContextMenu(item, extraActions = []) {
+function animateCardDisintegrate(cardEl) {
+  if (!cardEl || !isMobileLayout()) return Promise.resolve();
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return Promise.resolve();
+  cardEl.classList.add('nv-card-disintegrating');
+  return new Promise((resolve) => setTimeout(resolve, 420));
+}
+
+function openPosterContextMenu(item, extraActions = [], sourceEl = null) {
   hideHoverPreview();
   const overlay = document.getElementById('poster-context-overlay');
   const card = document.getElementById('poster-context-card');
@@ -1413,6 +1420,22 @@ function openPosterContextMenu(item, extraActions = []) {
   `;
 
   overlay.classList.remove('hidden');
+  if (sourceEl && isMobileLayout() && !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+    const r = sourceEl.getBoundingClientRect();
+    const cr = card.getBoundingClientRect();
+    if (r.width > 0 && cr.width > 0) {
+      const dx = (r.left + r.width / 2) - (cr.left + cr.width / 2);
+      const dy = (r.top + r.height / 2) - (cr.top + cr.height / 2);
+      const scale = Math.max(0.35, Math.min(0.85, r.width / cr.width));
+      card.animate(
+        [
+          { opacity: 0.35, transform: `translate(${dx}px, ${dy}px) scale(${scale})` },
+          { opacity: 1, transform: 'translate(0px, 0px) scale(1)' },
+        ],
+        { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+      );
+    }
+  }
 
   card.querySelector('[data-ctx-act="details"]').onclick = () => {
     closeContextMenu();
@@ -1434,6 +1457,9 @@ function openPosterContextMenu(item, extraActions = []) {
   };
   card.querySelector('[data-ctx-act="library"]').onclick = async () => {
     closeContextMenu();
+    if (inLib && activeTabName() === 'library' && sourceEl) {
+      await animateCardDisintegrate(sourceEl);
+    }
     await toggleItemLibrary(item);
     if (activeTabName() === 'library') refreshLibrary();
   };
@@ -1515,6 +1541,7 @@ function renderContinueWatchingRow() {
   if (!cwCardsCache.length) {
     wrap.classList.add('hidden');
     wrap.innerHTML = '';
+    syncMobileHeroHeight();
     return;
   }
 
@@ -1589,8 +1616,7 @@ function renderContinueWatchingRow() {
       openCw();
     });
 
-    btn.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
+    const openCwContext = () => {
       const progressKey = c.season != null && c.episode != null
         ? `${c.content_id}_s${c.season}e${c.episode}`
         : c.content_id;
@@ -1609,6 +1635,7 @@ function renderContinueWatchingRow() {
           label: 'Remover de Continuar Assistindo',
           danger: true,
           onClick: async () => {
+            await animateCardDisintegrate(btn);
             const progressSource = activeProgressSource();
             if (progressSource === 'mdblist') {
               try {
@@ -1638,9 +1665,41 @@ function renderContinueWatchingRow() {
             showToast('Removido de Continuar Assistindo');
           },
         },
-      ]);
+      ], btn);
+    };
+
+    btn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      openCwContext();
     });
+
+    let cwHoldTimer = null;
+    let cwHoldStart = null;
+    btn.addEventListener('touchstart', (e) => {
+      if (!isMobileLayout() || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      cwHoldStart = { x: t.clientX, y: t.clientY };
+      cwHoldTimer = setTimeout(() => {
+        cwHoldTimer = null;
+        openCwContext();
+      }, 420);
+    }, { passive: true });
+    btn.addEventListener('touchmove', (e) => {
+      if (!cwHoldTimer || !cwHoldStart || !e.touches.length) return;
+      const t = e.touches[0];
+      if (Math.hypot(t.clientX - cwHoldStart.x, t.clientY - cwHoldStart.y) > 10) {
+        clearTimeout(cwHoldTimer);
+        cwHoldTimer = null;
+      }
+    }, { passive: true });
+    const clearCwHold = () => {
+      if (cwHoldTimer) { clearTimeout(cwHoldTimer); cwHoldTimer = null; }
+      cwHoldStart = null;
+    };
+    btn.addEventListener('touchend', clearCwHold, { passive: true });
+    btn.addEventListener('touchcancel', clearCwHold, { passive: true });
   });
+  syncMobileHeroHeight();
 }
 
 // --- HOME PROGRESSIVE LOADING ---
@@ -2128,6 +2187,41 @@ function prefetchHeroBackdrops() {
   }
 }
 
+function syncMobileHeroHeight() {
+  const root = document.getElementById('home-hero-container');
+  if (!root) return;
+  if (!isMobileLayout()) {
+    root.style.removeProperty('--mobile-hero-height');
+    return;
+  }
+  const vh = window.innerHeight || 720;
+  const base = Math.min(760, Math.max(360, Math.round(vh * 0.82)));
+  const hasCw = cwCardsCache.length > 0;
+  // Reserva altura para o início de Continuar Assistindo + pílula inferior na primeira dobra
+  const reserve = hasCw ? 204 : 0;
+  const maxAllowed = Math.max(340, vh - reserve);
+  const finalH = Math.max(340, Math.min(base, maxAllowed));
+  root.style.setProperty('--mobile-hero-height', `${finalH}px`);
+}
+
+function buildMobileHeroMetaHtml(item, genres) {
+  const typeLabel = item.type === 'series' || item.type === 'tv' ? 'Série' : 'Filme';
+  const line1Parts = [typeLabel];
+  if (genres[0]) line1Parts.push(genres[0]);
+  if (item.runtime) line1Parts.push(formatDetailRuntime(item.runtime) || item.runtime);
+  if (item.release_info) {
+    const yr = String(item.release_info).match(/\b(?:19|20)\d{2}\b/)?.[0] || item.release_info;
+    line1Parts.push(yr);
+  }
+  const line1 = line1Parts
+    .map((part) => `<span>${esc(part)}</span>`)
+    .join('<span class="hero-meta-dot"></span>');
+  const line2 = item.imdb_rating
+    ? `<div class="hero-meta-line"><span class="imdb-chip"><img src="assets/rating_imdb.png" alt="IMDb" /> ${esc(item.imdb_rating)}</span></div>`
+    : '';
+  return `<div class="hero-meta-line">${line1}</div>${line2}`;
+}
+
 function renderHero() {
   if (heroTimer) clearInterval(heroTimer);
   const container = document.getElementById('home-hero-container');
@@ -2135,13 +2229,22 @@ function renderHero() {
     container.innerHTML = '';
     return;
   }
+  syncMobileHeroHeight();
   const draw = () => {
     const item = heroItems[heroIdx % heroItems.length];
     // Desktop uses horizontal backdrop; mobile portrait hero uses centered poster like Nuvio Mobile.
     const cachedBackdrop = heroBackdropCache.get(item.id);
     const desktopBg = cachedBackdrop || item.banner || (cachedBackdrop === '' ? item.poster : '') || '';
-    const bg = isMobileLayout() ? (item.poster || desktopBg) : desktopBg;
+    const mobile = isMobileLayout();
+    const bg = mobile ? (item.poster || desktopBg) : desktopBg;
     const genres = Array.isArray(item.genres) ? item.genres : [];
+    const metaHtml = mobile
+      ? buildMobileHeroMetaHtml(item, genres)
+      : `
+          ${item.imdb_rating ? `<span class="imdb-chip"><img src="assets/rating_imdb.png" alt="IMDb" /> ${esc(item.imdb_rating)}</span>` : ''}
+          ${item.release_info ? `<span>${esc(item.release_info)}</span>` : ''}
+          ${genres.length ? `<span>${esc(genres.slice(0, 3).join(' • '))}</span>` : ''}
+        `;
     container.innerHTML = `
       <div class="hero-frame">
         ${bg ? `<img class="hero-bg" src="${esc(bg)}" data-poster="${esc(item.poster || '')}" data-backdrop="${esc(desktopBg)}" alt="" />` : ''}
@@ -2155,11 +2258,7 @@ function renderHero() {
         </div>
         <div class="hero-content">
           ${item.logo ? `<img class="hero-logo" src="${esc(item.logo)}" alt="${esc(item.name)}" />` : `<h1 class="hero-title">${esc(item.name)}</h1>`}
-          <div class="hero-meta-row">
-            ${item.imdb_rating ? `<span class="imdb-chip"><img src="assets/rating_imdb.png" alt="IMDb" /> ${esc(item.imdb_rating)}</span>` : ''}
-            ${item.release_info ? `<span>${esc(item.release_info)}</span>` : ''}
-            ${genres.length ? `<span>${esc(genres.slice(0, 3).join(' • '))}</span>` : ''}
-          </div>
+          <div class="hero-meta-row">${metaHtml}</div>
           ${item.description ? `<p class="hero-desc">${esc(item.description)}</p>` : ''}
           <div class="hero-actions">
             <button class="btn-accent" id="btn-hero-details">Ver Detalhes</button>
@@ -2171,15 +2270,88 @@ function renderHero() {
         </div>
       </div>
     `;
-    populateHeroRatings(container.querySelector('.hero-meta-row'), item);
+    const ratingHost = mobile
+      ? (container.querySelector('.hero-meta-row .hero-meta-line:last-child') || container.querySelector('.hero-meta-row'))
+      : container.querySelector('.hero-meta-row');
+    populateHeroRatings(ratingHost, item);
     document.getElementById('btn-hero-details').addEventListener('click', () => openDetailsPage(item));
     document.getElementById('btn-hero-open-circle').addEventListener('click', () => openDetailsPage(item));
     container.querySelectorAll('[data-hero-dot]').forEach((dot) => {
-      dot.addEventListener('click', () => {
+      dot.addEventListener('click', (ev) => {
+        ev.stopPropagation();
         heroIdx = Number(dot.dataset.heroDot);
         draw();
       });
     });
+
+    const frame = container.querySelector('.hero-frame');
+    if (frame && mobile) {
+      let swipeStartX = 0;
+      let swipeStartY = 0;
+      let swipeDx = 0;
+      let swipeMode = null;
+      let suppressTap = false;
+      const bgEl = frame.querySelector('.hero-bg');
+      const contentEl = frame.querySelector('.hero-content');
+
+      frame.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) return;
+        swipeStartX = e.touches[0].clientX;
+        swipeStartY = e.touches[0].clientY;
+        swipeDx = 0;
+        swipeMode = null;
+        suppressTap = false;
+      }, { passive: true });
+
+      frame.addEventListener('touchmove', (e) => {
+        if (e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - swipeStartX;
+        const dy = e.touches[0].clientY - swipeStartY;
+        if (!swipeMode) {
+          if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) swipeMode = 'x';
+          else if (Math.abs(dy) > 10) swipeMode = 'y';
+        }
+        if (swipeMode === 'x' && heroItems.length > 1) {
+          swipeDx = dx;
+          suppressTap = true;
+          if (bgEl) {
+            bgEl.style.transition = 'none';
+            bgEl.style.transform = `translate3d(${dx * 0.08}px, 0, 0) scale(1.04)`;
+          }
+          if (contentEl) {
+            contentEl.style.transition = 'none';
+            contentEl.style.transform = `translate3d(${dx * 0.22}px, 0, 0)`;
+            contentEl.style.opacity = String(Math.max(0.45, 1 - Math.abs(dx) / 360));
+          }
+        }
+      }, { passive: true });
+
+      const finishSwipe = () => {
+        if (swipeMode !== 'x') return;
+        const threshold = (frame.clientWidth || 360) * 0.16;
+        if (Math.abs(swipeDx) > threshold && heroItems.length > 1) {
+          heroIdx = (heroIdx + (swipeDx < 0 ? 1 : -1) + heroItems.length) % heroItems.length;
+          draw();
+        } else {
+          if (bgEl) {
+            bgEl.style.transition = 'transform 220ms cubic-bezier(0.2, 0, 0, 1)';
+            bgEl.style.transform = '';
+          }
+          if (contentEl) {
+            contentEl.style.transition = 'transform 220ms cubic-bezier(0.2, 0, 0, 1), opacity 220ms ease';
+            contentEl.style.transform = '';
+            contentEl.style.opacity = '';
+          }
+        }
+        swipeMode = null;
+      };
+      frame.addEventListener('touchend', finishSwipe, { passive: true });
+      frame.addEventListener('touchcancel', finishSwipe, { passive: true });
+      frame.addEventListener('click', (e) => {
+        if (suppressTap || e.target.closest('[data-hero-dot], button')) return;
+        openDetailsPage(item);
+      });
+    }
   };
   draw();
   prefetchHeroBackdrops();
@@ -2208,8 +2380,10 @@ let hoverActiveCard = null;
 function wirePosterInteractions(_root) {
   if (posterDelegationReady) return;
   posterDelegationReady = true;
+  let posterSuppressClick = false;
 
   mainViewportEl.addEventListener('click', (e) => {
+    if (posterSuppressClick) return;
     if (e.target.closest('[data-unfollow-key]')) return;
     const castCard = e.target.closest('.cast-portrait-card[data-person-name], .following-person-card[data-person-name]');
     if (castCard) {
@@ -2246,8 +2420,40 @@ function wirePosterInteractions(_root) {
     const card = e.target.closest('.poster-card:not(.following-person-card)');
     if (!card) return;
     e.preventDefault();
-    openPosterContextMenu(cardToItem(card));
+    openPosterContextMenu(cardToItem(card), [], card);
   });
+
+  // Toque longo no celular abre o zoom overlay com ações (PosterZoomActionOverlay)
+  let posterHoldTimer = null;
+  let posterHoldStart = null;
+  mainViewportEl.addEventListener('touchstart', (e) => {
+    if (!isMobileLayout() || e.touches.length !== 1) return;
+    const card = e.target.closest('.poster-card:not(.following-person-card)');
+    if (!card) return;
+    const t = e.touches[0];
+    posterHoldStart = { x: t.clientX, y: t.clientY };
+    posterSuppressClick = false;
+    posterHoldTimer = setTimeout(() => {
+      posterHoldTimer = null;
+      posterSuppressClick = true;
+      openPosterContextMenu(cardToItem(card), [], card);
+    }, 420);
+  }, { passive: true });
+  mainViewportEl.addEventListener('touchmove', (e) => {
+    if (!posterHoldTimer || !posterHoldStart || !e.touches.length) return;
+    const t = e.touches[0];
+    if (Math.hypot(t.clientX - posterHoldStart.x, t.clientY - posterHoldStart.y) > 10) {
+      clearTimeout(posterHoldTimer);
+      posterHoldTimer = null;
+    }
+  }, { passive: true });
+  const clearPosterHold = () => {
+    if (posterHoldTimer) { clearTimeout(posterHoldTimer); posterHoldTimer = null; }
+    posterHoldStart = null;
+    if (posterSuppressClick) setTimeout(() => { posterSuppressClick = false; }, 120);
+  };
+  mainViewportEl.addEventListener('touchend', clearPosterHold, { passive: true });
+  mainViewportEl.addEventListener('touchcancel', clearPosterHold, { passive: true });
 
   let hoverPrefetchTimer = null;
   mainViewportEl.addEventListener('pointerover', (e) => {
@@ -3162,6 +3368,18 @@ function renderDetailsScreen(preview, meta) {
   document.getElementById('btn-detail-floating-back')?.addEventListener('click', () => setTab(previousTab || 'home'));
   const floatingTitle = document.getElementById('detail-floating-title');
   if (floatingTitle) floatingTitle.textContent = title;
+  const floatingLibBtn = document.getElementById('btn-detail-floating-library');
+  if (floatingLibBtn) {
+    floatingLibBtn.classList.toggle('active', inLib);
+    floatingLibBtn.innerHTML = inLib ? '&#10003;' : '+';
+    floatingLibBtn.onclick = () => document.getElementById('btn-detail-library')?.click();
+  }
+  const detailBodyEl = document.getElementById('detail-body-wrapper');
+  if (detailBodyEl && isMobileLayout()) {
+    detailBodyEl.classList.remove('mobile-entering');
+    void detailBodyEl.offsetWidth;
+    detailBodyEl.classList.add('mobile-entering');
+  }
 
   // Ações extras ficam atrás do botão "⋯" no celular (padrão do Nuvio Mobile)
   const moreToggle = document.getElementById('btn-detail-more');
@@ -3236,6 +3454,11 @@ function renderDetailsScreen(preview, meta) {
     });
     btn.classList.toggle('active', saved);
     btn.innerHTML = saved ? '&#10003;' : '+';
+    const floatingLibBtn = document.getElementById('btn-detail-floating-library');
+    if (floatingLibBtn) {
+      floatingLibBtn.classList.toggle('active', saved);
+      floatingLibBtn.innerHTML = saved ? '&#10003;' : '+';
+    }
   });
   document.getElementById('btn-detail-watched').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
@@ -5983,26 +6206,31 @@ function mountWebviewHtml5Player(req) {
   video.addEventListener('playing', () => {
     if (statusEl) statusEl.textContent = '';
     emitWebviewState();
+    scheduleMobilePlayerControlsHide();
   });
   video.addEventListener('pause', () => {
     emitWebviewState();
     syncActivePlayerWatchProgress(true);
+    setMobilePlayerControlsVisible(true);
   });
   video.addEventListener('timeupdate', emitWebviewState);
   video.addEventListener('waiting', emitWebviewState);
   video.addEventListener('ended', () => {
     emitWebviewState();
     syncActivePlayerWatchProgress(true);
+    setMobilePlayerControlsVisible(true);
   });
   video.addEventListener('error', () => {
     if (statusEl) statusEl.textContent = 'Formato não suportado pelo WebView. Tente outro stream.';
   });
   video.addEventListener('click', () => {
+    if (isMobileLayout()) return;
     if (video.paused) video.play().catch(() => {});
     else video.pause();
   });
 
   stage.prepend(video);
+  setMobilePlayerControlsVisible(true);
   video.play().catch(() => {});
 }
 
@@ -6034,6 +6262,12 @@ function mountWebviewHtml5Player(req) {
 function updateFallbackPlayerUi(st) {
   playerCurrentPaused = !!st.paused;
   document.getElementById('btn-player-playpause').textContent = st.paused ? 'Reproduzir' : 'Pausar';
+  const mobPpIco = document.getElementById('ico-player-mobile-pp');
+  if (mobPpIco) {
+    mobPpIco.innerHTML = st.paused
+      ? '<path fill="currentColor" d="M8 5v14l11-7z"/>'
+      : '<path fill="currentColor" d="M6 19h4V5H6zm8-14v14h4V5z"/>';
+  }
   document.getElementById('player-buffer-badge').textContent = st.buffering ? 'Carregando buffer…' : '';
   document.getElementById('player-time-cur').textContent = formatClock(st.position_secs);
   document.getElementById('player-time-dur').textContent = formatClock(st.duration_secs);
@@ -6077,10 +6311,14 @@ async function closeEmbeddedPlayer() {
   const wasFullscreen = Boolean(ctx?.isFullscreen);
 
   try {
+    if (mobilePlayerHideTimer) {
+      clearTimeout(mobilePlayerHideTimer);
+      mobilePlayerHideTimer = null;
+    }
     teardownWebviewVideo();
     playerActive = false;
     activePlayerCtx = null;
-    document.getElementById('player-shell').classList.remove('overlay-active', 'fallback-active');
+    document.getElementById('player-shell').classList.remove('overlay-active', 'fallback-active', 'mobile-controls-hidden');
     if (playerStateUnlisten) { playerStateUnlisten(); playerStateUnlisten = null; }
     if (playerUiEventUnlisten) { playerUiEventUnlisten(); playerUiEventUnlisten = null; }
 
@@ -6128,6 +6366,94 @@ function blockFallbackControlIfPartyLocked() {
   }
   return false;
 }
+
+let mobilePlayerHideTimer = null;
+function setMobilePlayerControlsVisible(visible) {
+  const shell = document.getElementById('player-shell');
+  if (!shell) return;
+  if (mobilePlayerHideTimer) {
+    clearTimeout(mobilePlayerHideTimer);
+    mobilePlayerHideTimer = null;
+  }
+  shell.classList.toggle('mobile-controls-hidden', !visible);
+  if (visible && isMobileLayout()) {
+    scheduleMobilePlayerControlsHide();
+  }
+}
+
+function scheduleMobilePlayerControlsHide() {
+  if (mobilePlayerHideTimer) clearTimeout(mobilePlayerHideTimer);
+  if (!isMobileLayout() || !playerActive) return;
+  const v = getWebviewVideoEl();
+  if (v && v.paused) return;
+  mobilePlayerHideTimer = setTimeout(() => {
+    const vid = getWebviewVideoEl();
+    if (playerActive && isMobileLayout() && (!vid || !vid.paused)) {
+      document.getElementById('player-shell')?.classList.add('mobile-controls-hidden');
+    }
+  }, 3500);
+}
+
+function pulseMobileSeek(dir) {
+  const el = document.getElementById(dir < 0 ? 'player-mobile-seek-left' : 'player-mobile-seek-right');
+  if (!el) return;
+  el.classList.remove('is-active');
+  void el.offsetWidth;
+  el.classList.add('is-active');
+  clearTimeout(el._hideTimer);
+  el._hideTimer = setTimeout(() => el.classList.remove('is-active'), 550);
+}
+
+(() => {
+  const stage = document.getElementById('player-video-stage');
+  if (!stage) return;
+  let lastTapAt = 0;
+  let singleTapTimer = null;
+  stage.addEventListener('click', (e) => {
+    if (!isMobileLayout() || !playerActive) return;
+    if (e.target.closest('button, select, input')) {
+      scheduleMobilePlayerControlsHide();
+      return;
+    }
+    const now = Date.now();
+    const rect = stage.getBoundingClientRect();
+    const relX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+    if (now - lastTapAt < 290 && (relX <= 0.36 || relX >= 0.64)) {
+      lastTapAt = 0;
+      if (singleTapTimer) { clearTimeout(singleTapTimer); singleTapTimer = null; }
+      const dir = relX <= 0.36 ? -1 : 1;
+      document.getElementById(dir < 0 ? 'btn-player-back10' : 'btn-player-fwd10')?.click();
+      pulseMobileSeek(dir);
+      return;
+    }
+    lastTapAt = now;
+    if (singleTapTimer) clearTimeout(singleTapTimer);
+    singleTapTimer = setTimeout(() => {
+      singleTapTimer = null;
+      const shell = document.getElementById('player-shell');
+      const hidden = shell?.classList.contains('mobile-controls-hidden');
+      setMobilePlayerControlsVisible(Boolean(hidden));
+    }, 260);
+  });
+
+  document.getElementById('btn-player-mobile-playpause')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.getElementById('btn-player-playpause')?.click();
+    scheduleMobilePlayerControlsHide();
+  });
+  document.getElementById('btn-player-mobile-back10')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.getElementById('btn-player-back10')?.click();
+    pulseMobileSeek(-1);
+    scheduleMobilePlayerControlsHide();
+  });
+  document.getElementById('btn-player-mobile-fwd10')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.getElementById('btn-player-fwd10')?.click();
+    pulseMobileSeek(1);
+    scheduleMobilePlayerControlsHide();
+  });
+})();
 
 document.getElementById('btn-player-back').addEventListener('click', closeEmbeddedPlayer);
 document.getElementById('btn-player-playpause').addEventListener('click', () => {
@@ -7638,6 +7964,211 @@ function libraryItemToCard(it) {
   });
 }
 
+const mobileLibraryFiltersState = {
+  type: 'all',
+  genre: 'all',
+  year: 'all',
+  watched: 'all',
+};
+
+function closeMobileFilterSheet() {
+  document.getElementById('mobile-filter-sheet')?.classList.add('hidden');
+}
+
+document.getElementById('mobile-filter-sheet')?.addEventListener('click', (e) => {
+  if (e.target.id === 'mobile-filter-sheet') closeMobileFilterSheet();
+});
+
+function openMobileFilterSheet(title, options, selectedValue, onSelect) {
+  const sheet = document.getElementById('mobile-filter-sheet');
+  const titleEl = document.getElementById('mobile-filter-sheet-title');
+  const optsEl = document.getElementById('mobile-filter-sheet-options');
+  if (!sheet || !titleEl || !optsEl) return;
+  titleEl.textContent = title;
+  optsEl.innerHTML = options.map((opt) => {
+    const active = String(opt.value) === String(selectedValue);
+    return `
+      <button type="button" class="mobile-filter-option ${active ? 'active' : ''}" data-sheet-val="${esc(opt.value)}">
+        <span>${esc(opt.label)}</span>
+        ${active ? '<span>&#10003;</span>' : ''}
+      </button>
+    `;
+  }).join('');
+  optsEl.querySelectorAll('[data-sheet-val]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      closeMobileFilterSheet();
+      onSelect(btn.dataset.sheetVal);
+    });
+  });
+  sheet.classList.remove('hidden');
+}
+
+function renderMobileLibraryFilters(baseItems, source) {
+  const host = document.getElementById('library-mobile-filters');
+  if (!host) return;
+  if (!isMobileLayout() || !baseItems.length) {
+    host.innerHTML = '';
+    return;
+  }
+
+  const sortSelect = document.getElementById('library-sort');
+  const mdbSelect = document.getElementById('library-mdblist-list');
+  const sortOptions = sortSelect
+    ? Array.from(sortSelect.options).map((o) => ({ value: o.value, label: o.textContent }))
+    : [{ value: 'recent', label: 'Adicionados recentemente' }];
+  const curSort = sortSelect?.value || 'recent';
+  const curSortLabel = sortOptions.find((o) => o.value === curSort)?.label || 'Ordenar';
+
+  if (!libraryListMode) {
+    host.innerHTML = `
+      <div class="library-filter-chip-row">
+        <button type="button" class="library-filter-chip" data-lib-chip="sort">
+          <span>${esc(curSortLabel)}</span>
+          <span class="library-filter-chip-caret">&#9662;</span>
+        </button>
+      </div>
+    `;
+    host.querySelector('[data-lib-chip="sort"]')?.addEventListener('click', () => {
+      openMobileFilterSheet('Ordenar', sortOptions, curSort, (val) => {
+        if (sortSelect) sortSelect.value = val;
+        renderFilteredLibrary();
+      });
+    });
+    return;
+  }
+
+  const typeCounts = new Map();
+  const genresSet = new Set();
+  const yearsSet = new Set();
+  for (const it of baseItems) {
+    const t = String(it.content_type || it.type || 'movie').toLowerCase();
+    const normT = (t === 'tv' || t === 'show') ? 'series' : t;
+    typeCounts.set(normT, (typeCounts.get(normT) || 0) + 1);
+    const gs = Array.isArray(it.genres) ? it.genres : [];
+    for (const g of gs) {
+      const clean = String(g || '').trim();
+      if (clean) genresSet.add(clean);
+    }
+    const yr = String(it.release_info || '').match(/\b(?:19|20)\d{2}\b/)?.[0];
+    if (yr) yearsSet.add(yr);
+  }
+
+  const typeLabelMap = { movie: 'Filmes', series: 'Séries', other: 'Outros' };
+  const typeOptions = [
+    { value: 'all', label: `Todos os tipos (${baseItems.length})` },
+    ...Array.from(typeCounts.entries()).map(([k, count]) => ({
+      value: k,
+      label: `${typeLabelMap[k] || k} (${count})`,
+    })),
+  ];
+  if (!typeOptions.some((o) => o.value === mobileLibraryFiltersState.type)) {
+    mobileLibraryFiltersState.type = 'all';
+  }
+  const curTypeLabel = mobileLibraryFiltersState.type === 'all'
+    ? 'Todos os tipos'
+    : (typeLabelMap[mobileLibraryFiltersState.type] || mobileLibraryFiltersState.type);
+
+  const genreList = Array.from(genresSet).sort((a, b) => a.localeCompare(b));
+  const yearList = Array.from(yearsSet).sort((a, b) => Number(b) - Number(a));
+  if (mobileLibraryFiltersState.genre !== 'all' && !genresSet.has(mobileLibraryFiltersState.genre)) {
+    mobileLibraryFiltersState.genre = 'all';
+  }
+  if (mobileLibraryFiltersState.year !== 'all' && !yearsSet.has(mobileLibraryFiltersState.year)) {
+    mobileLibraryFiltersState.year = 'all';
+  }
+
+  const watchedOptions = [
+    { value: 'all', label: 'Todos' },
+    { value: 'watched', label: 'Assistidos' },
+    { value: 'unwatched', label: 'Não assistidos' },
+  ];
+  const curWatchLabel = watchedOptions.find((o) => o.value === mobileLibraryFiltersState.watched)?.label || 'Todos';
+
+  const hasMdbLists = source === 'mdblist' && mdbSelect && !mdbSelect.classList.contains('hidden');
+  const mdbOptions = hasMdbLists
+    ? Array.from(mdbSelect.options).map((o) => ({ value: o.value, label: o.textContent }))
+    : [];
+  const curMdbLabel = hasMdbLists
+    ? (mdbOptions.find((o) => o.value === mdbSelect.value)?.label || 'Lista')
+    : '';
+
+  host.innerHTML = `
+    <div class="library-filter-chip-row">
+      ${hasMdbLists ? `
+        <button type="button" class="library-filter-chip active" data-lib-chip="list">
+          <span>${esc(curMdbLabel)}</span>
+          <span class="library-filter-chip-caret">&#9662;</span>
+        </button>
+      ` : ''}
+      <button type="button" class="library-filter-chip ${mobileLibraryFiltersState.type !== 'all' ? 'active' : ''}" data-lib-chip="type">
+        <span>${esc(curTypeLabel)}</span>
+        <span class="library-filter-chip-caret">&#9662;</span>
+      </button>
+      <button type="button" class="library-filter-chip" data-lib-chip="sort">
+        <span>${esc(curSortLabel)}</span>
+        <span class="library-filter-chip-caret">&#9662;</span>
+      </button>
+    </div>
+    <div class="library-filter-chip-row">
+      ${genreList.length ? `
+        <button type="button" class="library-filter-chip ${mobileLibraryFiltersState.genre !== 'all' ? 'active' : ''}" data-lib-chip="genre">
+          <span>Gênero: ${esc(mobileLibraryFiltersState.genre === 'all' ? 'Todos' : mobileLibraryFiltersState.genre)}</span>
+          <span class="library-filter-chip-caret">&#9662;</span>
+        </button>
+      ` : ''}
+      ${yearList.length ? `
+        <button type="button" class="library-filter-chip ${mobileLibraryFiltersState.year !== 'all' ? 'active' : ''}" data-lib-chip="year">
+          <span>Ano: ${esc(mobileLibraryFiltersState.year === 'all' ? 'Todos' : mobileLibraryFiltersState.year)}</span>
+          <span class="library-filter-chip-caret">&#9662;</span>
+        </button>
+      ` : ''}
+      <button type="button" class="library-filter-chip ${mobileLibraryFiltersState.watched !== 'all' ? 'active' : ''}" data-lib-chip="watched">
+        <span>Assistidos: ${esc(curWatchLabel)}</span>
+        <span class="library-filter-chip-caret">&#9662;</span>
+      </button>
+    </div>
+  `;
+
+  host.querySelector('[data-lib-chip="list"]')?.addEventListener('click', () => {
+    openMobileFilterSheet('Lista', mdbOptions, mdbSelect.value, (val) => {
+      mdbSelect.value = val;
+      renderFilteredLibrary();
+    });
+  });
+  host.querySelector('[data-lib-chip="type"]')?.addEventListener('click', () => {
+    openMobileFilterSheet('Tipo', typeOptions, mobileLibraryFiltersState.type, (val) => {
+      mobileLibraryFiltersState.type = val;
+      renderFilteredLibrary();
+    });
+  });
+  host.querySelector('[data-lib-chip="sort"]')?.addEventListener('click', () => {
+    openMobileFilterSheet('Ordenar', sortOptions, curSort, (val) => {
+      if (sortSelect) sortSelect.value = val;
+      renderFilteredLibrary();
+    });
+  });
+  host.querySelector('[data-lib-chip="genre"]')?.addEventListener('click', () => {
+    const opts = [{ value: 'all', label: 'Todos' }, ...genreList.map((g) => ({ value: g, label: g }))];
+    openMobileFilterSheet('Gênero', opts, mobileLibraryFiltersState.genre, (val) => {
+      mobileLibraryFiltersState.genre = val;
+      renderFilteredLibrary();
+    });
+  });
+  host.querySelector('[data-lib-chip="year"]')?.addEventListener('click', () => {
+    const opts = [{ value: 'all', label: 'Todos' }, ...yearList.map((y) => ({ value: y, label: y }))];
+    openMobileFilterSheet('Ano', opts, mobileLibraryFiltersState.year, (val) => {
+      mobileLibraryFiltersState.year = val;
+      renderFilteredLibrary();
+    });
+  });
+  host.querySelector('[data-lib-chip="watched"]')?.addEventListener('click', () => {
+    openMobileFilterSheet('Assistidos', watchedOptions, mobileLibraryFiltersState.watched, (val) => {
+      mobileLibraryFiltersState.watched = val;
+      renderFilteredLibrary();
+    });
+  });
+}
+
 function renderFilteredLibrary() {
   const status = document.getElementById('library-status');
   const grid = document.getElementById('library-grid');
@@ -7663,30 +8194,50 @@ function renderFilteredLibrary() {
   }
 
   const q = (document.getElementById('library-filter-q')?.value || '').trim().toLowerCase();
-  const typeF = document.getElementById('library-filter-type')?.value || 'all';
-  const watchF = document.getElementById('library-filter-watched')?.value || 'all';
+  const mobile = isMobileLayout();
+  const typeF = mobile && libraryListMode
+    ? mobileLibraryFiltersState.type
+    : (document.getElementById('library-filter-type')?.value || 'all');
+  const watchF = mobile && libraryListMode
+    ? mobileLibraryFiltersState.watched
+    : (document.getElementById('library-filter-watched')?.value || 'all');
+  const genreF = mobile && libraryListMode ? mobileLibraryFiltersState.genre : 'all';
+  const yearF = mobile && libraryListMode ? mobileLibraryFiltersState.year : 'all';
   const sortF = document.getElementById('library-sort')?.value || 'recent';
   const listF = source === 'mdblist' && mdbListSelect && !mdbListSelect.classList.contains('hidden')
     ? mdbListSelect.value
     : 'all';
 
-  let items = [...libraryRawItems];
+  let baseItems = [...libraryRawItems];
   if (listF && listF !== 'all') {
-    items = items.filter((it) => it.list_key === listF);
+    baseItems = baseItems.filter((it) => it.list_key === listF);
   } else if (source === 'mdblist') {
     const seen = new Set();
-    items = items.filter((it) => {
+    baseItems = baseItems.filter((it) => {
       const k = libKey(it.content_id || it.id, it.content_type || it.type);
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     });
   }
+  renderMobileLibraryFilters(baseItems, source);
+
+  let items = [...baseItems];
   if (q) {
     items = items.filter((it) => (it.name || '').toLowerCase().includes(q));
   }
   if (typeF !== 'all') {
-    items = items.filter((it) => (it.content_type || it.type || 'movie') === typeF);
+    items = items.filter((it) => {
+      const t = String(it.content_type || it.type || 'movie').toLowerCase();
+      const norm = (t === 'tv' || t === 'show') ? 'series' : t;
+      return norm === typeF;
+    });
+  }
+  if (genreF !== 'all') {
+    items = items.filter((it) => Array.isArray(it.genres) && it.genres.some((g) => String(g).trim() === genreF));
+  }
+  if (yearF !== 'all') {
+    items = items.filter((it) => (String(it.release_info || '').match(/\b(?:19|20)\d{2}\b/)?.[0] || '') === yearF);
   }
   if (watchF === 'watched') {
     items = items.filter((it) => watchedSet.has(it.content_id || it.id));
@@ -7752,15 +8303,35 @@ function renderFilteredLibrary() {
   }
 
   const containerClass = libraryListMode ? 'poster-grid' : 'shelf-row';
+  const previewLimit = mobile && !libraryListMode ? 18 : Infinity;
   grid.className = 'library-shelves';
   grid.innerHTML = buckets
     .filter((b) => b.list.length > 0)
-    .map((b) => `
-      <section class="library-shelf-section">
-        <h3 class="library-shelf-title">${esc(b.title)}</h3>
-        <div class="${containerClass}">${b.list.map(libraryItemToCard).join('')}</div>
-      </section>
-    `).join('');
+    .map((b) => {
+      const visibleList = b.list.slice(0, previewLimit);
+      const hasViewAll = mobile && !libraryListMode && b.list.length > previewLimit;
+      return `
+        <section class="library-shelf-section">
+          <div class="library-shelf-header">
+            <h3 class="library-shelf-title">${esc(b.title)}</h3>
+            ${hasViewAll ? `
+              <button type="button" class="view-all-pill" data-lib-viewall="${esc(b.key)}" title="Ver todos em grade">
+                <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M8.59 16.59L13.17 12L8.59 7.41L10 6l6 6l-6 6z"/></svg>
+              </button>
+            ` : ''}
+          </div>
+          <div class="${containerClass}">${visibleList.map(libraryItemToCard).join('')}</div>
+        </section>
+      `;
+    }).join('');
+
+  grid.querySelectorAll('[data-lib-viewall]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      mobileLibraryFiltersState.type = btn.dataset.libViewall || 'all';
+      libraryListMode = true;
+      renderFilteredLibrary();
+    });
+  });
 
   if (!libraryListMode) wireHorizontalShelfDrag(grid);
   wirePosterInteractions(grid);
@@ -8844,7 +9415,7 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
     progressFill.style.width = '100%';
     progressLabel.textContent = 'Download concluído. Confirme a instalação do Android.';
     installBtn.disabled = false;
-    installBtn.textContent = 'Baixar novamente';
+    installBtn.textContent = 'Instalar novamente';
     laterBtn.disabled = false;
     showToast('Download concluído. Confirme a instalação do Android.');
   } catch (e) {
@@ -8852,7 +9423,7 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
     errEl.classList.remove('hidden');
     installBtn.disabled = false;
     laterBtn.disabled = false;
-    installBtn.textContent = 'Tentar novamente';
+    installBtn.textContent = String(e).includes('Permitir desta fonte') ? 'Instalar agora' : 'Tentar novamente';
   } finally {
     if (updateProgressUnlisten) {
       updateProgressUnlisten();
@@ -8862,14 +9433,133 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
 });
 
 // --- BOOT ---
-// --- HEADER FLUTUANTE DOS DETALHES (celular) ---
-// Aparece depois de rolar a tela, como o DetailFloatingHeader do Nuvio Mobile.
-mainViewportEl?.addEventListener('scroll', () => {
-  const header = document.getElementById('detail-floating-header');
-  if (!header) return;
-  const onDetails = document.getElementById('tab-details')?.classList.contains('active');
-  header.classList.toggle('is-visible', Boolean(onDetails) && mainViewportEl.scrollTop > 140);
-}, { passive: true });
+// --- HEADER FLUTUANTE, BARRA RETRÁTIL, PARALLAX E HERO STRETCH (celular) ---
+(() => {
+  let lastScrollY = 0;
+  let navAccum = 0;
+  let navCollapsed = false;
+  let stretchStartY = 0;
+  let stretchActive = false;
+  let stretchPx = 0;
+
+  const setNavCollapsed = (collapsed) => {
+    if (navCollapsed === collapsed) return;
+    navCollapsed = collapsed;
+    document.getElementById('desktop-sidebar')?.classList.toggle('nav-collapsed', collapsed);
+  };
+
+  const applyStretch = (px) => {
+    stretchPx = Math.max(0, Math.min(120, px));
+    const onHome = document.getElementById('tab-home')?.classList.contains('active');
+    const onDetails = document.getElementById('tab-details')?.classList.contains('active');
+    const frame = onHome
+      ? document.querySelector('#home-hero-container .hero-frame')
+      : (onDetails ? document.querySelector('#detail-hero-wrapper .detail-hero') : null);
+    const bg = onHome
+      ? document.querySelector('#home-hero-container .hero-bg')
+      : (onDetails ? document.querySelector('#detail-screen-backdrop .detail-screen-bg') : null);
+    if (!frame && !bg) return;
+    const zoom = 1 + stretchPx / 420;
+    if (bg) {
+      bg.style.transition = stretchPx > 0 ? 'none' : 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)';
+      bg.style.transform = stretchPx > 0 ? `scale(${zoom.toFixed(4)})` : '';
+    }
+    if (frame) {
+      frame.style.transition = stretchPx > 0 ? 'none' : 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)';
+      frame.style.transform = stretchPx > 0 ? `scaleY(${(1 + stretchPx / 900).toFixed(4)})` : '';
+    }
+  };
+
+  mainViewportEl?.addEventListener('scroll', () => {
+    const y = mainViewportEl.scrollTop;
+    const header = document.getElementById('detail-floating-header');
+    const onDetails = document.getElementById('tab-details')?.classList.contains('active');
+    const onHome = document.getElementById('tab-home')?.classList.contains('active');
+    if (header) {
+      header.classList.toggle('is-visible', Boolean(onDetails) && y > 140);
+    }
+
+    if (!isMobileLayout()) {
+      setNavCollapsed(false);
+      return;
+    }
+
+    const delta = y - lastScrollY;
+    lastScrollY = y;
+    if (y <= 12) {
+      navAccum = 0;
+      setNavCollapsed(false);
+    } else if (delta !== 0) {
+      if ((delta > 0 && navAccum < 0) || (delta < 0 && navAccum > 0)) navAccum = 0;
+      navAccum += delta;
+      if (navAccum > 36) { setNavCollapsed(true); navAccum = 0; }
+      else if (navAccum < -24) { setNavCollapsed(false); navAccum = 0; }
+    }
+
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+    if (stretchPx > 0) return;
+    if (onHome) {
+      const bg = document.querySelector('#home-hero-container .hero-bg');
+      if (bg) {
+        const clamped = Math.min(340, Math.max(0, y));
+        const sc = 1 + clamped * 0.00025;
+        bg.style.transition = 'none';
+        bg.style.transform = `translate3d(0, ${(clamped * 0.28).toFixed(1)}px, 0) scale(${sc.toFixed(4)})`;
+      }
+    } else if (onDetails) {
+      const bg = document.querySelector('#detail-screen-backdrop .detail-screen-bg');
+      if (bg) {
+        const clamped = Math.min(360, Math.max(0, y));
+        bg.style.transition = 'none';
+        bg.style.transform = `translate3d(0, ${(clamped * 0.35).toFixed(1)}px, 0) scale(1.06)`;
+      }
+    }
+  }, { passive: true });
+
+  mainViewportEl?.addEventListener('touchstart', (e) => {
+    if (!isMobileLayout() || e.touches.length !== 1) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+    if (mainViewportEl.scrollTop <= 1) {
+      stretchStartY = e.touches[0].clientY;
+      stretchActive = true;
+    } else {
+      stretchActive = false;
+    }
+  }, { passive: true });
+
+  mainViewportEl?.addEventListener('touchmove', (e) => {
+    if (!stretchActive || !isMobileLayout() || e.touches.length !== 1) return;
+    if (mainViewportEl.scrollTop > 1) {
+      stretchActive = false;
+      if (stretchPx > 0) applyStretch(0);
+      return;
+    }
+    const dy = e.touches[0].clientY - stretchStartY;
+    if (dy > 6) {
+      applyStretch((dy - 6) * 0.42);
+    }
+  }, { passive: true });
+
+  const endStretch = () => {
+    if (!stretchActive && stretchPx <= 0) return;
+    stretchActive = false;
+    if (stretchPx > 0) applyStretch(0);
+  };
+  mainViewportEl?.addEventListener('touchend', endStretch, { passive: true });
+  mainViewportEl?.addEventListener('touchcancel', endStretch, { passive: true });
+
+  let lastMobileState = isMobileLayout();
+  window.addEventListener('resize', () => {
+    const nowMobile = isMobileLayout();
+    syncMobileHeroHeight();
+    if (nowMobile !== lastMobileState) {
+      lastMobileState = nowMobile;
+      setNavCollapsed(false);
+      renderHero();
+      if (activeTabName() === 'library') renderFilteredLibrary();
+    }
+  });
+})();
 
 (async function boot() {
   const bootFallbackTimer = setTimeout(() => {

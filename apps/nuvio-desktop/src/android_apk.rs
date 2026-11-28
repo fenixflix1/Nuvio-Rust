@@ -38,6 +38,79 @@ pub fn install_apk(apk_path: &Path) -> Result<(), String> {
         .map_err(|e| format!("Falha ao ler o pacote do app: {e}"))?
         .into();
 
+    // Android 8+ (API 26) exige autorização explícita para "Instalar apps desconhecidos".
+    // Sem ela, abrimos direto a tela de permissão deste pacote e mantemos o APK em cache.
+    let sdk_int = env
+        .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")
+        .and_then(|v| v.i())
+        .unwrap_or(0);
+    if sdk_int >= 26 {
+        let pm = env
+            .call_method(
+                &context,
+                "getPackageManager",
+                "()Landroid/content/pm/PackageManager;",
+                &[],
+            )
+            .and_then(|v| v.l())
+            .map_err(|e| format!("Falha ao consultar PackageManager: {e}"))?;
+        let can_install = env
+            .call_method(&pm, "canRequestPackageInstalls", "()Z", &[])
+            .and_then(|v| v.z())
+            .unwrap_or(true);
+        if !can_install {
+            let perm_intent = env
+                .new_object("android/content/Intent", "()V", &[])
+                .map_err(|e| e.to_string())?;
+            let perm_action = env
+                .new_string("android.settings.MANAGE_UNKNOWN_APP_SOURCES")
+                .map_err(|e| e.to_string())?;
+            let pkg_uri_str = env
+                .new_string(format!("package:{package}"))
+                .map_err(|e| e.to_string())?;
+            let pkg_uri = env
+                .call_static_method(
+                    "android/net/Uri",
+                    "parse",
+                    "(Ljava/lang/String;)Landroid/net/Uri;",
+                    &[JValue::Object(&pkg_uri_str)],
+                )
+                .and_then(|v| v.l())
+                .map_err(|e| e.to_string())?;
+            env.call_method(
+                &perm_intent,
+                "setAction",
+                "(Ljava/lang/String;)Landroid/content/Intent;",
+                &[JValue::Object(&perm_action)],
+            )
+            .map_err(|e| e.to_string())?;
+            env.call_method(
+                &perm_intent,
+                "setData",
+                "(Landroid/net/Uri;)Landroid/content/Intent;",
+                &[JValue::Object(&pkg_uri)],
+            )
+            .map_err(|e| e.to_string())?;
+            env.call_method(
+                &perm_intent,
+                "addFlags",
+                "(I)Landroid/content/Intent;",
+                &[JValue::Int(FLAG_ACTIVITY_NEW_TASK)],
+            )
+            .map_err(|e| e.to_string())?;
+            let _ = env.call_method(
+                &context,
+                "startActivity",
+                "(Landroid/content/Intent;)V",
+                &[JValue::Object(&perm_intent)],
+            );
+            return Err(
+                "Ative 'Permitir desta fonte' para o Nuvio nas configurações abertas e toque em instalar novamente."
+                    .to_string(),
+            );
+        }
+    }
+
     let path_js = env
         .new_string(apk_path.to_string_lossy().as_ref())
         .map_err(|e| e.to_string())?;
