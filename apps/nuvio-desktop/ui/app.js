@@ -2163,6 +2163,7 @@ function renderHero() {
           <div class="hero-actions">
             <button class="btn-accent" id="btn-hero-details">Ver Detalhes</button>
           </div>
+          ${heroItems.length > 1 ? `<div class="hero-dots hero-dots-inline">${heroItems.map((_, idx) => `<button class="hero-dot ${idx === heroIdx ? 'active' : ''}" data-hero-dot="${idx}"></button>`).join('')}</div>` : ''}
         </div>
         <div class="hero-dots">
           ${heroItems.map((_, idx) => `<button class="hero-dot ${idx === heroIdx ? 'active' : ''}" data-hero-dot="${idx}"></button>`).join('')}
@@ -6648,7 +6649,15 @@ const LIBRARY_CALENDAR_WEEKDAYS_SHORT = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex
 let libraryCalendarLoading = false;
 let libraryCalendarPromise = null;
 let libraryCalendarPromiseSig = '';
-const libraryCalendarState = { rows: [], month: null, selected: null, view: 'month', scope: 'all', query: '' };
+// No celular começa na lista (títulos legíveis); no desktop, no mês.
+const libraryCalendarState = {
+  rows: [],
+  month: null,
+  selected: null,
+  view: window.matchMedia('(max-width: 760px)').matches ? 'list' : 'month',
+  scope: 'all',
+  query: '',
+};
 const CALENDAR_CHEVRON_LEFT = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M15.41 16.59 14 18l-6-6 6-6 1.41 1.41L10.83 12z"/></svg>';
 const CALENDAR_CHEVRON_RIGHT = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z"/></svg>';
 const CALENDAR_REFRESH_SVG = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></svg>';
@@ -7670,15 +7679,32 @@ function renderFilteredLibrary() {
   if (!items.length) {
     grid.className = 'library-shelves';
     const emptyMsg = source === 'mdblist' && mdblistLibraryCache.error
-      ? esc(mdblistLibraryCache.error)
+      ? mdblistLibraryCache.error
       : 'Nenhum título encontrado na biblioteca.';
-    grid.innerHTML = `<div class="muted">${emptyMsg}</div>`;
+    grid.innerHTML = `
+      <div class="library-empty-state">
+        <span class="library-empty-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z"/></svg>
+        </span>
+        <h3 class="library-empty-title">Nada por aqui ainda</h3>
+        <p class="library-empty-msg">${esc(emptyMsg)}</p>
+        <button type="button" class="btn-ghost" data-library-retry>Tentar novamente</button>
+      </div>`;
+    grid.querySelector('[data-library-retry]')?.addEventListener('click', (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      btn.textContent = 'Atualizando…';
+      Promise.resolve(refreshLibrary()).catch(() => {}).finally(() => {
+        btn.disabled = false;
+        btn.textContent = 'Tentar novamente';
+      });
+    });
     return;
   }
 
   const buckets = [
-    { key: 'movie', title: 'Movie', list: [] },
-    { key: 'series', title: 'Series', list: [] },
+    { key: 'movie', title: 'Filmes', list: [] },
+    { key: 'series', title: 'Séries', list: [] },
     { key: 'other', title: 'Outros', list: [] },
   ];
   for (const it of items) {
