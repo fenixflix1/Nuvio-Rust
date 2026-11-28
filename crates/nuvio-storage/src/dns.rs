@@ -59,9 +59,32 @@ impl Drop for InFlightGuard {
     }
 }
 
+#[cfg(target_os = "android")]
+fn android_rustls_config() -> rustls::ClientConfig {
+    let mut root_store = rustls::RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("valid TLS protocol versions")
+        .with_root_certificates(root_store)
+        .with_no_client_auth()
+}
+
+fn base_client_builder() -> reqwest::ClientBuilder {
+    #[cfg(target_os = "android")]
+    {
+        reqwest::Client::builder().tls_backend_preconfigured(android_rustls_config())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        reqwest::Client::builder()
+    }
+}
+
 // Bootstrap clients use system/pinned endpoints without calling NuvioDnsResolver to avoid recursion.
 static BOOTSTRAP_PINNED: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder()
+    base_client_builder()
         .timeout(QUERY_TIMEOUT)
         .no_proxy()
         .resolve("dns.quad9.net", SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)), 443))
@@ -72,7 +95,7 @@ static BOOTSTRAP_PINNED: LazyLock<reqwest::Client> = LazyLock::new(|| {
 });
 
 static BOOTSTRAP_PLAIN: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder()
+    base_client_builder()
         .timeout(QUERY_TIMEOUT)
         .no_proxy()
         .build()
@@ -104,7 +127,7 @@ pub fn resolver() -> Arc<NuvioDnsResolver> {
 }
 
 pub fn client_builder() -> reqwest::ClientBuilder {
-    reqwest::Client::builder().dns_resolver(resolver())
+    base_client_builder().dns_resolver(resolver())
 }
 
 #[derive(Debug)]

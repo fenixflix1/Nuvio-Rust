@@ -3373,7 +3373,7 @@ dependencies = [
 
 [[package]]
 name = "nuvio-core"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "nuvio-integrations",
  "nuvio-p2p",
@@ -3388,7 +3388,7 @@ dependencies = [
 
 [[package]]
 name = "nuvio-desktop"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "flate2",
  "libloading 0.9.1",
@@ -3408,7 +3408,7 @@ dependencies = [
 
 [[package]]
 name = "nuvio-integrations"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "async-trait",
  "nuvio-storage",
@@ -3424,7 +3424,7 @@ dependencies = [
 
 [[package]]
 name = "nuvio-p2p"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "libloading 0.9.1",
  "librqbit",
@@ -3435,7 +3435,7 @@ dependencies = [
 
 [[package]]
 name = "nuvio-plugins"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "base64 0.22.1",
  "hex 0.4.3",
@@ -3453,7 +3453,7 @@ dependencies = [
 
 [[package]]
 name = "nuvio-storage"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -3467,16 +3467,18 @@ dependencies = [
  "redb",
  "reqwest",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "tokio",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]
 name = "nuvio-supabase"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "futures-util",
  "nuvio-storage",

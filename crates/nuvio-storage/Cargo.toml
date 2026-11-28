@@ -22,3 +22,7 @@ cbc.workspace = true
 ecb.workspace = true
 rand.workspace = true
 hex.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+webpki-roots = "1.0"

@@ -404,6 +404,9 @@ function setTab(tab) {
   }
   syncDiscord();
   mainViewportEl.scrollTo({ top: 0 });
+  if (tab === 'settings') {
+    document.querySelector('.settings-layout')?.classList.remove('mobile-detail-open');
+  }
   if (tab === 'library') { refreshLibrary(); renderFollowingSection(); }
   if (tab === 'search') {
     renderRecentSearches();
@@ -434,6 +437,14 @@ function handleBackNavigation() {
     return;
   }
   const cur = activeTabName();
+  if (cur === 'settings') {
+    const layoutEl = document.querySelector('.settings-layout');
+    if (layoutEl?.classList.contains('mobile-detail-open')) {
+      layoutEl.classList.remove('mobile-detail-open');
+      mainViewportEl.scrollTo({ top: 0 });
+      return;
+    }
+  }
   if (cur === 'streams') {
     setTab(activeMetaContext ? 'details' : (previousTab || 'home'));
   } else if (cur === 'person') {
@@ -516,6 +527,8 @@ document.getElementById('btn-auth-submit').addEventListener('click', async () =>
     return;
   }
   btn.disabled = true;
+  const prevLabel = btn.textContent;
+  btn.textContent = isSignUp ? 'Criando conta…' : 'Entrando…';
   try {
     const res = await invoke(isSignUp ? 'sign_up_email' : 'sign_in_email', { email, password });
     await handleAuthenticated(res);
@@ -524,12 +537,29 @@ document.getElementById('btn-auth-submit').addEventListener('click', async () =>
     errEl.classList.remove('hidden');
   } finally {
     btn.disabled = false;
+    btn.textContent = prevLabel;
   }
 });
 
+['auth-email', 'auth-password'].forEach((id) => {
+  document.getElementById(id)?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      document.getElementById('btn-auth-submit')?.click();
+    }
+  });
+});
+
 document.getElementById('btn-auth-guest').addEventListener('click', async () => {
-  const res = await invoke('continue_as_guest');
-  await enterMainApp(res);
+  const errEl = document.getElementById('auth-error');
+  errEl.classList.add('hidden');
+  try {
+    const res = await invoke('continue_as_guest');
+    await enterMainApp(res);
+  } catch (e) {
+    errEl.textContent = String(e);
+    errEl.classList.remove('hidden');
+  }
 });
 
 function cancelDeviceLink() {
@@ -7456,7 +7486,7 @@ function renderFilteredLibrary() {
 }
 
 // --- SETTINGS ---
-function selectSettingsSection(id) {
+function selectSettingsSection(id, { openMobileDetail = true } = {}) {
   if (!id) return;
   if (id === "connected" || id === "cloud") refreshConnectedAccounts();
   if (id === "system") refreshDiagnostics();
@@ -7467,19 +7497,34 @@ function selectSettingsSection(id) {
   document.querySelectorAll('.settings-section').forEach((s) => {
     s.classList.toggle('active', s.id === `sec-${id}`);
   });
+  if (openMobileDetail) {
+    document.querySelector('.settings-layout')?.classList.add('mobile-detail-open');
+    mainViewportEl.scrollTo({ top: 0 });
+  }
   if (id === 'simkl' && typeof window.refreshMdblistAccountCard === 'function') {
     window.refreshMdblistAccountCard(true);
   }
 }
 
 document.querySelectorAll('.settings-cat-btn').forEach((btn) => {
-  btn.addEventListener('click', () => selectSettingsSection(btn.dataset.settingsSec));
+  btn.addEventListener('click', () => {
+    if (btn.dataset.settingsSec) selectSettingsSection(btn.dataset.settingsSec);
+  });
+});
+
+document.getElementById('btn-settings-mobile-back')?.addEventListener('click', () => {
+  document.querySelector('.settings-layout')?.classList.remove('mobile-detail-open');
+  mainViewportEl.scrollTo({ top: 0 });
 });
 
 document.getElementById('settings-search-input').addEventListener('input', (e) => {
   const q = e.target.value.trim().toLowerCase();
   document.querySelectorAll('.settings-cat-btn').forEach((btn) => {
     btn.classList.toggle('hidden', Boolean(q) && !btn.textContent.toLowerCase().includes(q));
+  });
+  document.querySelectorAll('.settings-cat-group').forEach((group) => {
+    const anyVisible = Array.from(group.querySelectorAll('.settings-cat-btn')).some((b) => !b.classList.contains('hidden'));
+    group.classList.toggle('hidden', !anyVisible);
   });
 });
 
