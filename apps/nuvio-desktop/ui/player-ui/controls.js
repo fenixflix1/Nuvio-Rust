@@ -3260,6 +3260,10 @@ document.querySelectorAll("[data-command]").forEach(button => {
       togglePlayerFullscreen();
       return;
     }
+    if (command === "back") {
+      send("back", 0);
+      return;
+    }
     showCommandToast(command);
     send(command, 0);
   });

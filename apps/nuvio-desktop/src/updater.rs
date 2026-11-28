@@ -1,3 +1,5 @@
+#![cfg_attr(target_os = "android", allow(dead_code))]
+
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::Write;

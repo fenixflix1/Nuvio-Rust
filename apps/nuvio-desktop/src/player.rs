@@ -1,3 +1,5 @@
+#![cfg_attr(target_os = "android", allow(dead_code))]
+
 #[cfg(target_os = "linux")]
 use crate::player_overlay_linux::{
     LinuxOverlayHandle, LinuxOverlayShared, OVERLAY_REPLY_TAG, schedule_x11_child_cleanup,
@@ -842,6 +844,16 @@ impl EmbeddedPlayer {
             {
                 let script = format!("window.playerControls&&window.playerControls({json})");
                 let _ = win_ov.eval(&script);
+            }
+            return;
+        }
+        if ev_type == "back" {
+            #[cfg(target_os = "windows")]
+            if let Ok(guard) = self.session.lock()
+                && let Some(sess) = guard.as_ref()
+                && let Some(ref win_ov) = sess.win_overlay
+            {
+                let _ = win_ov.hide();
             }
             return;
         }

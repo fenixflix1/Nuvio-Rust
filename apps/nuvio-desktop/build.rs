@@ -30,9 +30,9 @@ fn main() {
     }
 
     let content = if embedded {
-        "pub static EMBEDDED_LIBMPV_GZ: Option<&[u8]> = Some(include_bytes!(concat!(env!(\"OUT_DIR\"), \"/libmpv-2.dll.gz\")));\n"
+        "#[allow(dead_code)]\npub static EMBEDDED_LIBMPV_GZ: Option<&[u8]> = Some(include_bytes!(concat!(env!(\"OUT_DIR\"), \"/libmpv-2.dll.gz\")));\n"
     } else {
-        "pub static EMBEDDED_LIBMPV_GZ: Option<&[u8]> = None;\n"
+        "#[allow(dead_code)]\npub static EMBEDDED_LIBMPV_GZ: Option<&[u8]> = None;\n"
     };
     fs::write(&generated_rs, content).expect("write embedded_libmpv.rs");
 

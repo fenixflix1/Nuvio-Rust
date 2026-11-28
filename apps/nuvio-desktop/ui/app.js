@@ -2042,6 +2042,10 @@ function fetchMetaDetailsCached(mediaType, id) {
   return req;
 }
 
+function isMobileLayout() {
+  return window.innerWidth <= 720;
+}
+
 function applyHeroBackdrop(itemId, url) {
   const cur = heroItems[heroIdx % (heroItems.length || 1)];
   if (!cur || cur.id !== itemId || !url) return;
@@ -2054,6 +2058,8 @@ function applyHeroBackdrop(itemId, url) {
     img.alt = '';
     frame.insertBefore(img, frame.firstChild);
   }
+  img.dataset.backdrop = url;
+  if (isMobileLayout() && img.dataset.poster) return;
   if (img.getAttribute('src') !== url) img.src = url;
 }
 
@@ -2087,13 +2093,14 @@ function renderHero() {
   }
   const draw = () => {
     const item = heroItems[heroIdx % heroItems.length];
-    // Same horizontal backdrop the details screen uses; never stretch a vertical poster.
+    // Desktop uses horizontal backdrop; mobile portrait hero uses centered poster like Nuvio Mobile.
     const cachedBackdrop = heroBackdropCache.get(item.id);
-    const bg = cachedBackdrop || item.banner || (cachedBackdrop === '' ? item.poster : '') || '';
+    const desktopBg = cachedBackdrop || item.banner || (cachedBackdrop === '' ? item.poster : '') || '';
+    const bg = isMobileLayout() ? (item.poster || desktopBg) : desktopBg;
     const genres = Array.isArray(item.genres) ? item.genres : [];
     container.innerHTML = `
       <div class="hero-frame">
-        ${bg ? `<img class="hero-bg" src="${esc(bg)}" alt="" />` : ''}
+        ${bg ? `<img class="hero-bg" src="${esc(bg)}" data-poster="${esc(item.poster || '')}" data-backdrop="${esc(desktopBg)}" alt="" />` : ''}
         <div class="hero-scrim-top"></div>
         <div class="hero-scrim-left"></div>
         <div class="hero-scrim-bottom"></div>
@@ -3108,12 +3115,28 @@ function renderDetailsScreen(preview, meta) {
   if (seasons.length > 0) {
     const defaultSeason = seasons.find((s) => s > 0) ?? seasons[0];
     bodyHtml += `
-      <div>
-        <div class="row-gap" style="justify-content:space-between;margin-bottom:10px;">
+      <div class="detail-episodes-shell">
+        <div class="detail-seasons-header">
+          <h3 class="detail-section-title detail-seasons-heading">Temporadas</h3>
           <div class="season-pills" id="detail-season-pills" style="margin-bottom:0;">
-            ${seasons.map((s) => `<button class="season-pill ${s === defaultSeason ? 'active' : ''}" data-season="${s}">${seasonInfo.get(s)?.poster ? `<img class="season-thumb" src="${esc(seasonInfo.get(s).poster)}" loading="lazy" alt="" />` : ''}${s === 0 ? 'Especiais' : `Temporada ${s}`}</button>`).join('')}
+            ${seasons.map((s) => {
+              const seasonPoster = seasonInfo.get(s)?.poster || m.poster || preview.poster || bg;
+              const hasExplicitPoster = Boolean(seasonInfo.get(s)?.poster);
+              return `<button class="season-pill ${s === defaultSeason ? 'active' : ''}" data-season="${s}">${seasonPoster ? `<img class="season-thumb ${hasExplicitPoster ? '' : 'season-thumb-fallback'}" src="${esc(seasonPoster)}" loading="lazy" alt="" />` : ''}<span class="season-pill-label">${s === 0 ? 'Especiais' : `Temporada ${s}`}</span></button>`;
+            }).join('')}
           </div>
-          <button class="btn-ghost" id="btn-season-mark-watched" style="font-size:12px;">&#10003; Marcar temporada vista</button>
+          <button class="btn-ghost detail-season-watch-btn" id="btn-season-mark-watched" style="font-size:12px;">&#10003; Marcar temporada vista</button>
+        </div>
+        <div class="detail-ep-toolbar">
+          <div class="detail-ep-search-wrap">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14"/></svg>
+            <input type="search" id="detail-ep-search" placeholder="Pesquisar título, sinopse..." />
+          </div>
+          <button type="button" class="btn-ghost detail-ep-sort-btn" id="btn-detail-ep-sort">Ordenar</button>
+        </div>
+        <div class="detail-ep-meta-bar" id="detail-ep-meta-bar">
+          <span id="detail-ep-count"></span>
+          <span id="detail-ep-order-label">Episódio: do primeiro ao último</span>
         </div>
         <div class="episodes-grid shelf-row" id="detail-episodes-grid"></div>
       </div>
@@ -3277,11 +3300,35 @@ function renderDetailsScreen(preview, meta) {
   if (seasons.length > 0) {
     const requestedSeasons = new Set();
     let currentSeason = seasons.find((s) => s > 0) ?? seasons[0];
+    let epSearchQuery = '';
+    let epDescending = false;
     const nowTs = Date.now();
 
     const renderSeasonEpisodes = (seasonNum) => {
       currentSeason = seasonNum;
-      const eps = videos.filter((v) => (v.season ?? 1) === seasonNum);
+      const allSeasonEps = videos.filter((v) => (v.season ?? 1) === seasonNum);
+      const q = epSearchQuery.trim().toLowerCase();
+      let eps = q
+        ? allSeasonEps.filter((ep) => {
+          const epTitle = String(ep.title || ep.name || '').toLowerCase();
+          const epDesc = String(ep.overview || ep.description || '').toLowerCase();
+          const epNum = String(ep.episode ?? ep.number ?? '');
+          return epTitle.includes(q) || epDesc.includes(q) || epNum === q;
+        })
+        : allSeasonEps.slice();
+      if (epDescending) eps.reverse();
+
+      const countEl = document.getElementById('detail-ep-count');
+      const orderEl = document.getElementById('detail-ep-order-label');
+      if (countEl) {
+        countEl.textContent = `${eps.length} de ${allSeasonEps.length} episódio${allSeasonEps.length === 1 ? '' : 's'}`;
+      }
+      if (orderEl) {
+        orderEl.textContent = epDescending
+          ? 'Episódio: do último ao primeiro'
+          : 'Episódio: do primeiro ao último';
+      }
+
       const grid = document.getElementById('detail-episodes-grid');
       if (seasonInfo.has(seasonNum) && appSettings?.services?.tmdb_episodes && !requestedSeasons.has(seasonNum)) {
         requestedSeasons.add(seasonNum);
@@ -3305,6 +3352,9 @@ function renderDetailsScreen(preview, meta) {
         const releasedTs = ep.released ? Date.parse(ep.released) : NaN;
         const notReleased = Number.isFinite(releasedTs) && releasedTs > nowTs;
         const blurred = appSettings?.blur_unwatched_episodes && !epWatched;
+        const airLabel = ep.released ? formatDetailReleaseDate(ep.released) : '';
+        const epRatingRaw = ep.imdb_rating ?? ep.rating ?? ep.vote_average;
+        const epRating = epRatingRaw && Number(epRatingRaw) > 0 ? Number(epRatingRaw).toFixed(1) : '';
         return `
           <button class="episode-card" data-ep-idx="${idx}">
             <div class="episode-thumb-wrap">
@@ -3315,6 +3365,7 @@ function renderDetailsScreen(preview, meta) {
             </div>
             <div class="episode-card-body">
               <div class="episode-card-title">${esc(ep.title || ep.name || `Episódio ${epNum}`)}</div>
+              ${airLabel || epRating ? `<div class="episode-card-meta">${airLabel ? `<span>${esc(airLabel)}</span>` : ''}${epRating ? `<span class="episode-card-rating">★ ${esc(epRating)}</span>` : ''}</div>` : ''}
               ${ep.overview || ep.description ? `<div class="episode-card-desc">${esc(ep.overview || ep.description)}</div>` : ''}
             </div>
           </button>
@@ -3347,6 +3398,15 @@ function renderDetailsScreen(preview, meta) {
         });
       });
     };
+
+    document.getElementById('detail-ep-search')?.addEventListener('input', (e) => {
+      epSearchQuery = e.target.value || '';
+      renderSeasonEpisodes(currentSeason);
+    });
+    document.getElementById('btn-detail-ep-sort')?.addEventListener('click', () => {
+      epDescending = !epDescending;
+      renderSeasonEpisodes(currentSeason);
+    });
 
     document.getElementById('detail-season-pills').querySelectorAll('[data-season]').forEach((pill) => {
       pill.addEventListener('click', () => {
@@ -3432,7 +3492,7 @@ function bindHorizontalDragScroll(el) {
   let startLeft = 0;
 
   el.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || e.pointerType === 'touch') return;
     down = true;
     moved = false;
     captured = false;
@@ -4889,8 +4949,8 @@ async function fetchAddonSubtitlesForPlayer() {
   }
 }
 
-async function syncActivePlayerWatchProgress(force = false) {
-  const ctx = activePlayerCtx;
+async function syncActivePlayerWatchProgress(force = false, ctxOverride = activePlayerCtx) {
+  const ctx = ctxOverride;
   const st = ctx?.latestState;
   if (!ctx?.contentId || !st || st.duration_secs <= 10) return;
   if (activeProgressSource() !== 'default') return;
@@ -5832,27 +5892,48 @@ function updateFallbackPlayerUi(st) {
   }
 }
 
+let closingEmbeddedPlayer = false;
 async function closeEmbeddedPlayer() {
   fallbackSeekPreview.hide();
-  if (!playerActive) return;
-  if (activePlayerCtx) {
-    await simklSendScrobble(activePlayerCtx,activePlayerCtx.latestState,true);
-    await mdblistSendScrobble(activePlayerCtx, activePlayerCtx.latestState, true);
+  if (!playerActive || closingEmbeddedPlayer) return;
+  closingEmbeddedPlayer = true;
+  const ctx = activePlayerCtx;
+  const lastState = ctx?.latestState;
+  const wasFullscreen = Boolean(ctx?.isFullscreen);
+
+  try {
+    teardownWebviewVideo();
+    playerActive = false;
+    activePlayerCtx = null;
+    document.getElementById('player-shell').classList.remove('overlay-active', 'fallback-active');
+    if (playerStateUnlisten) { playerStateUnlisten(); playerStateUnlisten = null; }
+    if (playerUiEventUnlisten) { playerUiEventUnlisten(); playerUiEventUnlisten = null; }
+
+    await invoke('player_stop').catch(() => {});
+    if (wasFullscreen) {
+      await invoke('window_toggle_fullscreen').catch(() => {});
+    }
+
+    showView('view-app');
+    if (activeTabName() === 'streams' && activeMetaContext) {
+      setTab('details');
+    }
+
+    if (partyLive.active) {
+      const inStreams = activeTabName() === 'streams';
+      reportPartyPlayerStatus(inStreams ? 'choosing' : 'browsing', inStreams ? partyStreamMediaKey() : '');
+    }
+
+    Promise.allSettled([
+      ctx ? Promise.resolve(simklSendScrobble(ctx, lastState, true)) : Promise.resolve(),
+      ctx ? Promise.resolve(mdblistSendScrobble(ctx, lastState, true)) : Promise.resolve(),
+      ctx ? syncActivePlayerWatchProgress(true, ctx) : Promise.resolve(),
+    ]).finally(() => {
+      refreshContinueWatching();
+    });
+  } finally {
+    closingEmbeddedPlayer = false;
   }
-  await syncActivePlayerWatchProgress(true);
-  teardownWebviewVideo();
-  playerActive = false;
-  activePlayerCtx = null;
-  document.getElementById('player-shell').classList.remove('overlay-active', 'fallback-active');
-  if (playerStateUnlisten) { playerStateUnlisten(); playerStateUnlisten = null; }
-  if (playerUiEventUnlisten) { playerUiEventUnlisten(); playerUiEventUnlisten = null; }
-  await invoke('player_stop');
-  showView('view-app');
-  if (partyLive.active) {
-    const inStreams = activeTabName() === 'streams';
-    reportPartyPlayerStatus(inStreams ? 'choosing' : 'browsing', inStreams ? partyStreamMediaKey() : '');
-  }
-  refreshContinueWatching();
 }
 
 window.addEventListener('resize', () => {

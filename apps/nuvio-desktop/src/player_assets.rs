@@ -1,3 +1,5 @@
+#![cfg_attr(target_os = "android", allow(dead_code))]
+
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};

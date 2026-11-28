@@ -2440,11 +2440,18 @@ fn player_ui_message(
     event_type: String,
     value: f64,
 ) {
+    let is_back = event_type == "back";
     state.player.handle_ui_action(&event_type, value);
     let _ = app.emit(
         "player:ui_event",
         PlayerUiEventPayload { event_type, value },
     );
+    #[cfg(target_os = "windows")]
+    if is_back && let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.set_focus();
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = is_back;
 }
 
 #[tauri::command]
@@ -2621,8 +2628,14 @@ async fn player_submit_intro(
 }
 
 #[tauri::command]
-async fn player_stop(state: State<'_, AppState>) -> Result<(), String> {
+async fn player_stop(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     state.player.stop();
+    #[cfg(target_os = "windows")]
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.set_focus();
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = app;
     Ok(())
 }
 
