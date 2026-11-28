@@ -237,6 +237,10 @@ impl Services {
             if !dirs.is_empty() {
                 meta["director"] = json!(dirs);
             }
+            let writers = build_writer_names(data, kind);
+            if !writers.is_empty() {
+                meta["writers"] = json!(writers);
+            }
         }
         for (enabled, src, str_dst, list_dst) in [
             (
@@ -496,6 +500,30 @@ fn push_person(
         "character": role,
         "photo": image(profile_path, "w185"),
     }));
+}
+
+fn build_writer_names(data: &Value, kind: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |name: Option<&str>| {
+        let Some(name) = name.map(str::trim).filter(|s| !s.is_empty()) else {
+            return;
+        };
+        if !out.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+            out.push(name.to_string());
+        }
+    };
+    if matches!(kind, "series" | "tv") {
+        for c in data["created_by"].as_array().into_iter().flatten() {
+            push(c["name"].as_str());
+        }
+    }
+    for c in data["credits"]["crew"].as_array().into_iter().flatten() {
+        let job = c["job"].as_str().unwrap_or("").to_ascii_lowercase();
+        if job == "writer" || job == "screenplay" || job == "story" {
+            push(c["name"].as_str());
+        }
+    }
+    out
 }
 
 fn build_people(data: &Value, kind: &str) -> Vec<Value> {

@@ -2929,6 +2929,46 @@ function findCwResumeForContent(contentId) {
   return cwCardsCache.find((c) => c.content_id === contentId) || null;
 }
 
+// Revela as seções do detalhe conforme entram na tela (fade + slide suave).
+let detailRevealObserver = null;
+
+function armDetailReveal(wrap) {
+  if (!wrap) return;
+  const sections = Array.from(wrap.children)
+    .filter((el) => el.matches('section, .detail-episodes-shell'));
+  if (!sections.length) return;
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  if (reduceMotion || typeof IntersectionObserver !== 'function') {
+    sections.forEach((s) => s.classList.add('nv-in'));
+    return;
+  }
+  detailRevealObserver?.disconnect();
+  try {
+    detailRevealObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('nv-in');
+        detailRevealObserver?.unobserve(entry.target);
+      });
+    }, { root: mainViewportEl, rootMargin: '0px 0px -6% 0px', threshold: 0.01 });
+  } catch {
+    sections.forEach((s) => s.classList.add('nv-in'));
+    return;
+  }
+  sections.forEach((section, idx) => {
+    section.classList.add('nv-reveal');
+    section.style.setProperty('--nv-delay', `${Math.min(idx, 4) * 45}ms`);
+    detailRevealObserver.observe(section);
+  });
+  // Rede de segurança: se nada for revelado (painel oculto/observer bloqueado),
+  // as seções aparecem mesmo assim em vez de ficarem invisíveis.
+  setTimeout(() => {
+    if (!sections.some((s) => s.classList.contains('nv-in'))) {
+      sections.forEach((s) => s.classList.add('nv-in'));
+    }
+  }, 1500);
+}
+
 function updateDetailScrollDim() {
   const dim = document.getElementById('detail-scroll-dim');
   const hero = document.querySelector('#tab-details .detail-hero');
@@ -2967,6 +3007,29 @@ function renderDetailsScreen(preview, meta) {
   const companies = extractProductionCompanies(m, isSeriesLike);
   const trailers = extractDetailTrailers(m, title, release);
 
+  // Linha de fatos + créditos no padrão do Nuvio Mobile (ano • duração • classificação • IMDb)
+  const releaseYear = (String(release).match(/\b(?:19|20)\d{2}\b/) || [''])[0];
+  const roleNames = (matcher) => cast
+    .filter((c) => matcher.test(String(c.character || '')))
+    .map((c) => c.name)
+    .filter(Boolean);
+  const writerNames = (() => {
+    const raw = m.writers;
+    const list = Array.isArray(raw) ? raw : (typeof raw === 'string' ? raw.split(',') : []);
+    const names = list
+      .map((w) => String(typeof w === 'object' ? (w?.name || '') : w).trim())
+      .filter(Boolean);
+    return names.length ? names : roleNames(/^roteirista$/i);
+  })();
+  const creditPlural = { Diretor: 'Diretores', Roteirista: 'Roteiristas', Criador: 'Criadores' };
+  const creditLines = (isSeriesLike
+    ? [['Criador', roleNames(/^criador$/i)], ['Roteirista', writerNames]]
+    : [['Diretor', roleNames(/^diretor$/i)], ['Roteirista', writerNames]])
+    .filter(([, names]) => names.length)
+    .map(([label, names]) => [names.length > 1 ? creditPlural[label] : label, names.slice(0, 3).join(', ')]);
+  const typeLabel = isSeriesLike ? 'Série' : 'Filme';
+  const genreLine = [typeLabel, ...genres.slice(0, 3)].join(' • ');
+
   const inLib = librarySet.has(libKey(preview.id, preview.type));
   const titleWatched = watchedSet.has(preview.id);
   const cwResume = findCwResumeForContent(preview.id);
@@ -3003,15 +3066,22 @@ function renderDetailsScreen(preview, meta) {
       </div>
       <div class="detail-hero-content">
         ${logo ? `<img class="detail-logo" src="${esc(logo)}" alt="${esc(title)}" />` : `<h1 class="detail-title">${esc(title)}</h1>`}
-        <div class="detail-meta-chips">
+        <div class="detail-meta-chips detail-fact-row">
+          ${releaseYear ? `<span class="detail-fact-year">${esc(releaseYear)}</span>` : (release ? `<span class="detail-fact-year">${esc(formatDetailReleaseDate(release))}</span>` : '')}
+          ${runtime ? `<span class="detail-fact-item">${esc(runtime)}</span>` : ''}
+          ${ageRating ? `<span class="detail-age-badge">${esc(ageRating)}</span>` : ''}
           ${imdb ? `<span class="imdb-chip"><img src="assets/rating_imdb.png" alt="IMDb" /> ${esc(imdb)}</span>` : ''}
           ${ratingBadges(m.externalRatings)}
-          ${release ? `<span>${esc(formatDetailReleaseDate(release))}</span>` : ''}
-          ${runtime ? `<span>• ${esc(runtime)}</span>` : ''}
-          ${ageRating ? `<span class="meta-badge">${esc(ageRating)}</span>` : ''}
           ${statusLabel ? `<span class="meta-badge">${esc(statusLabel)}</span>` : ''}
         </div>
-        ${genres.length ? `<div class="detail-genres">${esc(genres.slice(0, 4).join(' • '))}</div>` : ''}
+        <div class="detail-genres">${esc(genreLine)}</div>
+        ${creditLines.length ? `
+          <div class="detail-credit-lines">
+            ${creditLines.map(([label, value]) => `
+              <p class="detail-credit-line"><span class="detail-credit-label">${esc(label)}:</span> ${esc(value)}</p>
+            `).join('')}
+          </div>
+        ` : ''}
         ${desc ? `
           <p class="detail-synopsis clamped" id="detail-synopsis">${esc(desc)}</p>
           <button class="link-btn" id="btn-toggle-synopsis" style="margin-top:6px;font-size:12px;">Ver mais</button>
@@ -3043,8 +3113,29 @@ function renderDetailsScreen(preview, meta) {
   document.getElementById('btn-detail-back').addEventListener('click', () => setTab(previousTab || 'home'));
   document.getElementById('btn-toggle-synopsis')?.addEventListener('click', (e) => {
     const p = document.getElementById('detail-synopsis');
-    const clamped = p.classList.toggle('clamped');
-    e.target.textContent = clamped ? 'Ver mais' : 'Ver menos';
+    if (!p) return;
+    const btn = e.currentTarget;
+    const wasClamped = p.classList.contains('clamped');
+    const startHeight = p.getBoundingClientRect().height;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    p.style.maxHeight = 'none';
+    p.classList.toggle('clamped', !wasClamped);
+    const endHeight = p.getBoundingClientRect().height;
+    if (reduceMotion) {
+      p.style.maxHeight = '';
+    } else {
+      p.style.maxHeight = `${startHeight}px`;
+      p.style.transition = 'max-height 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+      void p.offsetHeight;
+      p.style.maxHeight = `${endHeight}px`;
+      const clear = () => {
+        p.style.maxHeight = wasClamped ? `${endHeight}px` : '';
+        p.style.transition = '';
+        p.removeEventListener('transitionend', clear);
+      };
+      p.addEventListener('transitionend', clear);
+    }
+    btn.textContent = wasClamped ? 'Ver menos' : 'Ver mais';
   });
   document.getElementById('btn-detail-shuffle')?.addEventListener('click', () => {
     const pool = videos.filter((v) => (v.season ?? 1) > 0);
@@ -3248,6 +3339,7 @@ function renderDetailsScreen(preview, meta) {
   bodyWrap.innerHTML = bodyHtml;
   updateDetailScrollDim();
   simklRenderDetails(preview, bodyWrap);
+  armDetailReveal(bodyWrap);
 
   const missingPhotoCards = Array.from(bodyWrap.querySelectorAll('.cast-portrait-card'))
     .filter((card) => !card.dataset.personPhoto && card.dataset.personName);
