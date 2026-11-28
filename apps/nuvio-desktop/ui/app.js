@@ -393,6 +393,7 @@ function setTab(tab) {
   }
   hideHoverPreview();
   closeContextMenu();
+  document.getElementById('detail-floating-header')?.classList.remove('is-visible');
   document.querySelectorAll('.sidebar-item, .topnav-item').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === tab);
   });
@@ -3135,6 +3136,8 @@ function renderDetailsScreen(preview, meta) {
             <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
             <span>${esc(defaultPlayLabel)}</span>
           </button>
+          <button class="detail-circle-action detail-more-toggle" id="btn-detail-more" type="button" aria-label="Mais ações" aria-expanded="false" title="Mais ações">⋯</button>
+          <div class="detail-more-actions">
           <button class="detail-circle-action ${inLib ? 'active' : ''}" id="btn-detail-library" title="${inLib ? 'Remover da Biblioteca' : 'Salvar na Biblioteca'}">${inLib ? '&#10003;' : '+'}</button>
           <button class="detail-circle-action ${titleWatched ? 'active' : ''}" id="btn-detail-watched" title="${titleWatched ? 'Desmarcar como assistido' : 'Marcar como assistido'}">
             <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5M12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10m0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6"/></svg>
@@ -3149,12 +3152,26 @@ function renderDetailsScreen(preview, meta) {
               <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V4z"/></svg>
             </button>
           ` : ''}
+          </div>
         </div>
       </div>
     </div>
   `;
 
   document.getElementById('btn-detail-back').addEventListener('click', () => setTab(previousTab || 'home'));
+  document.getElementById('btn-detail-floating-back')?.addEventListener('click', () => setTab(previousTab || 'home'));
+  const floatingTitle = document.getElementById('detail-floating-title');
+  if (floatingTitle) floatingTitle.textContent = title;
+
+  // Ações extras ficam atrás do botão "⋯" no celular (padrão do Nuvio Mobile)
+  const moreToggle = document.getElementById('btn-detail-more');
+  moreToggle?.addEventListener('click', () => {
+    const row = moreToggle.closest('.detail-actions-row');
+    if (!row) return;
+    const expanded = row.classList.toggle('expanded');
+    moreToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  });
+
   document.getElementById('btn-toggle-synopsis')?.addEventListener('click', (e) => {
     const p = document.getElementById('detail-synopsis');
     if (!p) return;
@@ -3261,6 +3278,7 @@ function renderDetailsScreen(preview, meta) {
             }).join('')}
           </div>
           <button class="btn-ghost detail-season-watch-btn" id="btn-season-mark-watched" style="font-size:12px;">&#10003; Marcar temporada vista</button>
+          <button class="season-view-toggle" id="btn-season-view-toggle" type="button" aria-label="Alternar visualização das temporadas">Pôsteres</button>
         </div>
         <div class="detail-ep-toolbar">
           <div class="detail-ep-search-wrap">
@@ -3381,6 +3399,25 @@ function renderDetailsScreen(preview, meta) {
     bodyHtml += metadataLandscapeShelf('Mais como este', m.tmdbSimilar);
   }
   bodyWrap.innerHTML = bodyHtml;
+
+  // Alterna Temporadas entre pôsteres e texto (SeasonViewMode do Nuvio Mobile)
+  const seasonViewToggle = document.getElementById('btn-season-view-toggle');
+  const seasonPills = document.getElementById('detail-season-pills');
+  if (seasonViewToggle && seasonPills) {
+    try {
+      if (localStorage.getItem('nuvio-season-view') === 'text') seasonPills.classList.add('is-text');
+    } catch {}
+    const syncSeasonViewLabel = () => {
+      seasonViewToggle.textContent = seasonPills.classList.contains('is-text') ? 'Texto' : 'Pôsteres';
+    };
+    syncSeasonViewLabel();
+    seasonViewToggle.addEventListener('click', () => {
+      const isText = seasonPills.classList.toggle('is-text');
+      try { localStorage.setItem('nuvio-season-view', isText ? 'text' : 'posters'); } catch {}
+      syncSeasonViewLabel();
+    });
+  }
+
   updateDetailScrollDim();
   simklRenderDetails(preview, bodyWrap);
   armDetailReveal(bodyWrap);
@@ -8825,6 +8862,15 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
 });
 
 // --- BOOT ---
+// --- HEADER FLUTUANTE DOS DETALHES (celular) ---
+// Aparece depois de rolar a tela, como o DetailFloatingHeader do Nuvio Mobile.
+mainViewportEl?.addEventListener('scroll', () => {
+  const header = document.getElementById('detail-floating-header');
+  if (!header) return;
+  const onDetails = document.getElementById('tab-details')?.classList.contains('active');
+  header.classList.toggle('is-visible', Boolean(onDetails) && mainViewportEl.scrollTop > 140);
+}, { passive: true });
+
 (async function boot() {
   const bootFallbackTimer = setTimeout(() => {
     if (!document.querySelector('.view.active')) {

@@ -1774,6 +1774,13 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus-ring); }
   gap: 12px;
   margin-top: 24px;
 }
+/* Header flutuante dos detalhes: só no celular (ver @media max-width:760px) */
+.detail-floating-header { display: none; }
+/* Ações extras: soltas na fileira no desktop, atrás do "⋯" no celular */
+.detail-more-actions { display: contents; }
+.detail-more-toggle { display: none; }
+.season-view-toggle { display: none; }
+
 .detail-play-btn {
   background: #F5F5F5;
   color: #111111;
@@ -5749,7 +5756,7 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
   .season-pills::-webkit-scrollbar { display: none; }
   .season-pill {
     flex: 0 0 auto;
-    width: 102px;
+    width: 100px;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -5768,11 +5775,11 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
   .season-thumb,
   .season-thumb-fallback {
     display: block;
-    width: 102px;
+    width: 100px;
     height: 150px;
     margin: 0;
     object-fit: cover;
-    border-radius: 12px;
+    border-radius: 8px;
     border: 2px solid transparent;
     background: var(--bg-card);
   }
@@ -5781,10 +5788,109 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
     border-color: #FFFFFF;
   }
   .season-pill-label {
-    font-size: 12.5px;
+    font-size: 14px;
     font-weight: 600;
     line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
+
+  /* Temporadas: alterna pôsteres ↔ texto (SeasonViewMode do Nuvio Mobile) */
+  .season-view-toggle {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    order: 2;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .detail-season-watch-btn { order: 3; }
+  .detail-seasons-header .season-pills { order: 4; }
+  .season-pills.is-text { gap: 8px; padding: 4px 0; }
+  .season-pills.is-text .season-pill {
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 0;
+    padding: 10px 16px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-secondary);
+  }
+  .season-pills.is-text .season-pill.active {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+    color: var(--text-primary);
+  }
+  .season-pills.is-text .season-thumb,
+  .season-pills.is-text .season-thumb-fallback { display: none; }
+  .season-pills.is-text .season-pill-label { font-size: 13px; }
+
+  /* Header flutuante ao rolar (DetailFloatingHeader do Nuvio Mobile) */
+  .detail-floating-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 0;
+    z-index: 40;
+    padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    opacity: 0;
+    transform: translateY(-100%);
+    pointer-events: none;
+    transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .detail-floating-header.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+  .detail-floating-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 16px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Ações extras atrás do "⋯" (52-54dp como o DetailActionButtons) */
+  .detail-more-toggle {
+    display: grid;
+    width: 54px;
+    height: 54px;
+    font-size: 20px;
+    line-height: 1;
+  }
+  .detail-more-actions { display: none; }
+  .detail-actions-row.expanded .detail-more-actions {
+    display: flex;
+    order: 3;
+    flex: 1 1 100%;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  /* Elenco: 80dp de avatar / 92dp por item (DetailCastSection no celular) */
+  .cast-portrait-card { width: 92px; gap: 8px; }
+  .cast-avatar-circle { width: 80px; height: 80px; }
+  .cast-actor-name { font-size: 14px; }
+  .cast-char-name { font-size: 12px; }
   .detail-ep-toolbar {
     display: flex;
     align-items: center;

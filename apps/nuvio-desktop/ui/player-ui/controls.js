@@ -1,7 +1,6 @@
 const root = document.getElementById("playerRoot");
 const seek = document.getElementById("seek");
-const positionLabel = document.getElementById("position");
-const durationLabel = document.getElementById("duration");
+
 const timeLabel = document.getElementById("timeLabel");
 const volumeControl = document.getElementById("volumeControl");
 const volumeButton = document.getElementById("volumeButton");
@@ -22,6 +21,7 @@ const pauseEpisodeTitle = document.getElementById("pauseEpisodeTitle");
 const pauseDescription = document.getElementById("pauseDescription");
 const toggle = document.getElementById("toggle");
 const toggleIcon = document.getElementById("toggleIcon");
+const centerPlayIcon = document.getElementById("centerPlayIcon");
 const toggleLabel = document.getElementById("toggleLabel");
 const nextEpisodeButton = document.getElementById("nextEpisodeButton");
 const nextEpisodeButtonLabel = document.getElementById("nextEpisodeButtonLabel");
@@ -33,6 +33,22 @@ const episode = document.getElementById("episode");
 const playbackMetadata = document.querySelector(".metadata");
 const streamTitle = document.getElementById("streamTitle");
 const providerName = document.getElementById("providerName");
+const headerTitle = document.getElementById("headerTitle");
+const headerEpisode = document.getElementById("headerEpisode");
+const headerStream = document.getElementById("headerStream");
+const headerProvider = document.getElementById("headerProvider");
+
+// No celular o header mostra título/episódio/stream e o tempo fica sob a seek bar,
+// como no Nuvio Mobile: os nós são movidos uma vez, sem duplicar texto na tela.
+if (window.matchMedia("(max-width: 760px)").matches) {
+  const headerMetaEl = document.getElementById("headerMeta");
+  const badgesEl = document.getElementById("playerBadges");
+  if (headerMetaEl && badgesEl) headerMetaEl.appendChild(badgesEl);
+  const progressEl = document.querySelector(".progress");
+  const actionRowEl = document.querySelector(".action-row");
+  const timeLabelEl = document.getElementById("timeLabel");
+  if (progressEl && actionRowEl && timeLabelEl) progressEl.insertBefore(timeLabelEl, actionRowEl);
+}
 const playerBadges = document.getElementById("playerBadges");
 const resizeLabel = document.getElementById("resizeLabel");
 const speedLabel = document.getElementById("speedLabel");
@@ -868,8 +884,6 @@ const setProgress = (positionMs, durationMs, bufferedPositionMs) => {
   seek.value = Math.round(percent * 10);
   seek.style.setProperty("--progress", `${percent}%`);
   seek.style.setProperty("--bufferProgress", `${bufferPercent}%`);
-  setTextContent(positionLabel, formatTime(positionMs));
-  setTextContent(durationLabel, formatTime(durationMs));
   if (timeLabel) {
     durationMs = durationMs - (durationMs % 1000);
     if (timeLabelShowRemaining) {
@@ -2791,6 +2805,12 @@ const renderChrome = () => {
   setText(episode, state.episodeText);
   setText(streamTitle, state.streamTitle);
   setText(providerName, state.providerName);
+  setTextContent(headerTitle, state.title || "");
+  const headerEpisodeText = String(state.episodeText || "");
+  setTextContent(headerEpisode, headerEpisodeText);
+  headerEpisode.hidden = !headerEpisodeText;
+  setTextContent(headerStream, state.streamTitle || "");
+  setTextContent(headerProvider, state.providerName || "");
   renderPlayerBadges();
   setTextContent(resizeLabel, state.resizeModeLabel || "Fit");
   setTextContent(speedLabel, state.playbackSpeedLabel || "1x");
@@ -2833,6 +2853,9 @@ const renderChrome = () => {
   const playPauseLabel = isPlaying ? state.pauseLabel : state.playLabel;
   if (toggle) {
     setAttr(toggle, "aria-label", playPauseLabel || (isPlaying ? "Pause" : "Play"));
+  }
+  if (centerPlayIcon) {
+    setAttr(centerPlayIcon, "href", isPlaying ? "#icon-pause" : "#icon-play");
   }
   if (toggleIcon) {
     setAttr(toggleIcon, "href", isPlaying ? "#icon-pause" : "#icon-play");
@@ -3210,6 +3233,11 @@ document.querySelectorAll("[data-command]").forEach(button => {
     }
     noteChromeActivity(true);
     const command = button.dataset.command;
+    if (command === "seekBack" || command === "seekForward") {
+      showCommandToast(command);
+      send(command, 0);
+      return;
+    }
     if (command === "toggle") {
       if (event.detail !== 0 && suppressNextPointerToggleClick) {
         suppressNextPointerToggleClick = false;
