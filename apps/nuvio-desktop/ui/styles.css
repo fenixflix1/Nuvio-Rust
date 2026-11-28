@@ -3692,7 +3692,66 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
 }
 #simkl-account,
-#mdblist-account { font-size: 17px; font-weight: 700; }
+#mdblist-account { font-size: 15px; font-weight: 500; color: rgba(255, 255, 255, 0.66); }
+
+/* Cards de rastreamento recolhíveis (padrão do Nuvio Mobile: logo + status + seta) */
+.nv-sheet.simkl-hero.tracker-card,
+.nv-sheet.mdblist-hero.tracker-card {
+  display: block;
+  padding: 0;
+  gap: 0;
+}
+.nv-sheet.tracker-card::after {
+  right: 92px;
+  bottom: 2px;
+  font-size: 84px;
+}
+.tracker-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 20px 24px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tracker-identity { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.tracker-title-row { display: flex; align-items: center; gap: 12px; }
+.tracker-name { font-size: 26px; font-weight: 800; letter-spacing: -0.4px; }
+.tracker-chevron {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.72);
+}
+.tracker-chevron::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.tracker-card.is-open .tracker-chevron::before { transform: translateY(2px) rotate(-135deg); }
+.tracker-body {
+  display: none;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0 24px 24px;
+}
+.tracker-card.is-open .tracker-body { display: flex; }
+.tracker-card.is-open .tracker-head { padding-bottom: 16px; }
+@media (max-width: 720px) {
+  .tracker-head { padding: 18px 18px; }
+  .tracker-body { padding: 0 18px 20px; }
+  .tracker-name { font-size: 23px; }
+}
 .simkl-hero .nv-desc,
 .mdblist-hero .nv-desc { margin: 0; }
 .mdblist-hero .nv-desc { color: rgba(255, 255, 255, 0.86); }
@@ -5397,6 +5456,10 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
   .topnav-item span { display: none; }
   .topnav-profile-btn { padding: 4px; max-width: none; }
   .topnav-profile-btn span { display: none; }
+  .profile-switcher-stack {
+    min-width: min(248px, calc(100vw - 24px));
+    max-width: calc(100vw - 24px);
+  }
 
   .desktop-sidebar {
     width: 100% !important;
@@ -5470,7 +5533,9 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
     bottom: 14px;
   }
 
-  .poster-card { width: 128px; }
+  /* Card igual ao Nuvio Mobile (Android): 126x189 dp, raio 12 e 10dp de espaço */
+  .poster-card { width: 126px; contain-intrinsic-size: 126px 189px; }
+  .shelf-row { gap: 10px; }
   .cw-card { width: 220px; contain-intrinsic-size: 220px 124px; }
   .trailer-card { width: 220px; }
   .detail-landscape-card { width: 210px; }
@@ -5509,7 +5574,14 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
   .detail-credit-lines { align-items: center; text-align: center; }
   .detail-credit-line { font-size: 13.5px; }
   .detail-actions-row { flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 16px; }
-  .detail-play-btn { padding: 11px 22px; font-size: 14px; }
+  /* Botão grande branco como no Nuvio Mobile, com as ações circulares ao lado */
+  .detail-play-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 54px;
+    padding: 0 18px;
+    font-size: 15.5px;
+  }
   .detail-info-row { flex-direction: column; align-items: flex-start; gap: 4px; }
   .detail-info-label { width: auto; font-size: 12.5px; }
 

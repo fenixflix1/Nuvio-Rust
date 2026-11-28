@@ -432,6 +432,11 @@ function handleBackNavigation() {
     document.getElementById('custom-server-modal').classList.add('hidden');
     return;
   }
+  const updateModal = document.getElementById('app-update-modal');
+  if (updateModal && !updateModal.classList.contains('hidden')) {
+    hideAppUpdateModal();
+    return;
+  }
   if (playerActive) {
     closeEmbeddedPlayer();
     return;
@@ -912,6 +917,12 @@ function positionProfileSwitcher(anchor) {
     left = rect.right + margin;
     top = rect.top;
   }
+  // No celular o gatilho fica na barra inferior: abre o menu acima dele, sem
+  // cobrir a navegação (antes o toque caía em Ajustes quando o popup saía da tela).
+  if (rect.bottom > window.innerHeight - 80) {
+    left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - width - 12));
+    top = rect.top - height - margin;
+  }
   if (left + width > window.innerWidth - 12) left = Math.max(12, rect.left - width - margin);
   left = Math.max(12, left);
   if (top + height > window.innerHeight - 12) top = Math.max(12, window.innerHeight - height - 12);
@@ -954,6 +965,38 @@ document.getElementById('btn-topnav-profile').addEventListener('click', (event) 
   // picker stays available from Ajustes → Trocar perfil.
   setProfileSwitcherOpen(true, event.currentTarget);
 });
+
+// --- VOLTAR DO ANDROID ---
+// Sem um listener de "back-button" o Tauri fecha a atividade; com ele, o app
+// navega de volta (detalhes → lista anterior, player → tela anterior, etc.).
+async function registerAndroidBackButton() {
+  const core = window.__TAURI__?.core;
+  if (!core?.addPluginListener) return;
+  try {
+    await core.addPluginListener('app', 'back-button', () => { handleBackNavigation(); });
+  } catch {
+    // Desktop não tem esse plugin: ignora.
+  }
+}
+
+// --- CARDS DE RASTREAMENTO (SIMKL / MDBLIST) ---
+// Padrão do Nuvio Mobile: cartão fechado com logo, status e seta.
+function initTrackerCards() {
+  const cards = Array.from(document.querySelectorAll('.tracker-card'));
+  if (!cards.length) return;
+  const startOpen = !isMobileLayout();
+  cards.forEach((card) => {
+    const head = card.querySelector('[data-tracker-toggle]');
+    if (!head) return;
+    const setOpen = (open) => {
+      card.classList.toggle('is-open', open);
+      head.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    setOpen(startOpen);
+    head.addEventListener('click', () => setOpen(!card.classList.contains('is-open')));
+  });
+}
+initTrackerCards();
 
 document.querySelectorAll('.sidebar-item, .topnav-item').forEach((btn) => {
   btn.addEventListener('click', () => setTab(btn.dataset.tab));
@@ -3035,7 +3078,7 @@ function renderDetailsScreen(preview, meta) {
   const cwResume = findCwResumeForContent(preview.id);
 
   let defaultPlayId = preview.id.startsWith('tmdb:') && m.imdb_id ? m.imdb_id : preview.id;
-  let defaultPlayLabel = cwResume ? 'Continuar' : 'Assistir';
+  let defaultPlayLabel = cwResume ? 'Retomar' : 'Assistir';
   let defaultEpisodeInfo = null;
   let resumeSecs = cwResume ? Math.max(0, (cwResume.position_ms || 0) / 1000) : 0;
 
@@ -3052,7 +3095,7 @@ function renderDetailsScreen(preview, meta) {
     defaultPlayId = chosenEp.id || preview.id;
     const s = chosenEp.season ?? 1;
     const e = chosenEp.episode ?? chosenEp.number ?? 1;
-    defaultPlayLabel = `${cwResume?.video_id === chosenEp.id ? 'Continuar' : 'Assistir'} T${s} E${e}`;
+    defaultPlayLabel = `${cwResume?.video_id === chosenEp.id ? 'Retomar' : 'Assistir'} T${s} E${e}`;
     defaultEpisodeInfo = chosenEp;
   }
 
@@ -4853,6 +4896,8 @@ function buildPlayerControlsObject(extra = {}) {
     audioLabel: 'Áudio',
     sourcesLabel: 'Fontes',
     episodesLabel: 'Episódios',
+    showSources: true,
+    showEpisodes: Boolean(epData.episodeItems.length || epData.episodeSeasons.length),
     externalPlayerLabel: 'Externo',
     playLabel: 'Reproduzir',
     pauseLabel: 'Pausar',
@@ -8732,6 +8777,13 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
       assetUrl: activeUpdateInfo.assetUrl,
       assetSize: activeUpdateInfo.assetSize ?? null,
     });
+    // No Android o app não fecha: o instalador do sistema abre por cima.
+    progressFill.style.width = '100%';
+    progressLabel.textContent = 'Download concluído. Confirme a instalação do Android.';
+    installBtn.disabled = false;
+    installBtn.textContent = 'Baixar novamente';
+    laterBtn.disabled = false;
+    showToast('Download concluído. Confirme a instalação do Android.');
   } catch (e) {
     errEl.textContent = String(e);
     errEl.classList.remove('hidden');
@@ -8760,6 +8812,7 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
     for (let i = 0; i < 40 && !window.__TAURI__?.core?.invoke; i += 1) {
       await new Promise((r) => setTimeout(r, 50));
     }
+    registerAndroidBackButton();
     const [settings, authRes] = await Promise.all([
       invoke('load_settings'),
       invoke('get_auth_status'),

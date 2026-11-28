@@ -872,9 +872,15 @@
               <div class="settings-section" id="sec-simkl">
                 <div class="nv-screen-title"><h2>Rastreamento</h2></div>
 
-                <div class="nv-sheet simkl-hero">
-                  <div class="simkl-brand">SIMKL<sup>™</sup></div>
-                  <strong id="simkl-account">Conta desconectada</strong>
+                <div class="nv-sheet simkl-hero tracker-card" id="tracker-simkl">
+                  <button class="tracker-head" type="button" data-tracker-toggle aria-expanded="false" aria-controls="tracker-simkl-body">
+                    <span class="tracker-identity">
+                      <span class="simkl-brand">SIMKL<sup>™</sup></span>
+                      <span class="tracker-state" id="simkl-account">Não conectado</span>
+                    </span>
+                    <span class="tracker-chevron" aria-hidden="true"></span>
+                  </button>
+                  <div class="tracker-body" id="tracker-simkl-body">
                   <p class="nv-desc">Conecte o Simkl para sincronizar listas, histórico de visualização, progresso de reprodução e scrobbles.</p>
                   <label class="field-col" id="simkl-client-field">Client ID do aplicativo Simkl<input id="simkl-client-id" autocomplete="off" placeholder="Client ID" /></label>
                   <button class="btn-accent nv-wide-btn hidden" id="simkl-sync">↻ Sincronizar agora</button>
@@ -888,13 +894,21 @@
                       <p class="muted">Escolha abaixo quais dados usar do Simkl neste perfil. A biblioteca salva títulos na lista para assistir. A fonte de progresso lê o histórico e envia a atividade do player integrado para retomar em outros dispositivos. Sincronizar agora atualiza listas, histórico, notas e progresso.</p>
                     </details>
                   </div>
+                  </div>
                 </div>
 
-                <div class="nv-sheet mdblist-hero">
-                  <div class="mdblist-hero-brand">
-                    <img src="assets/mdblist_logo.svg" alt="MDBList" class="mdblist-hero-icon" />
-                    <strong id="mdblist-account" class="hidden"></strong>
-                  </div>
+                <div class="nv-sheet mdblist-hero tracker-card" id="tracker-mdblist">
+                  <button class="tracker-head" type="button" data-tracker-toggle aria-expanded="false" aria-controls="tracker-mdblist-body">
+                    <span class="tracker-identity">
+                      <span class="tracker-title-row">
+                        <img src="assets/mdblist_logo.svg" alt="" class="mdblist-hero-icon" />
+                        <span class="tracker-name">MDBList</span>
+                      </span>
+                      <span class="tracker-state" id="mdblist-account">Não conectado</span>
+                    </span>
+                    <span class="tracker-chevron" aria-hidden="true"></span>
+                  </button>
+                  <div class="tracker-body" id="tracker-mdblist-body">
                   <p class="nv-desc">Sincronize o histórico de visualização e o progresso de reprodução entre dispositivos</p>
                   <div class="mdblist-connect-box hidden" id="mdblist-connect-box">
                     <label class="field-col">Chave de API do MDBList
@@ -910,6 +924,7 @@
                   <div class="simkl-links">
                     <button id="btn-mdblist-open">Acessar MDBList</button>
                     <button class="hidden" id="btn-mdblist-disconnect">Desconectar</button>
+                  </div>
                   </div>
                 </div>
 

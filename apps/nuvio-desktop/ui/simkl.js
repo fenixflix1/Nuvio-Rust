@@ -26,7 +26,7 @@ const simklRequest = (action, data = null) => invoke('simkl_action', {profile:si
 
 function simklRenderAccount() {
   const connected = !!simklAccount.connected;
-  simklField('account').textContent = connected ? ('Conectado' + (simklAccount.username ? ' como ' + simklAccount.username : ' ao Simkl')) : 'Conta desconectada';
+  simklField('account').textContent = connected ? ('Conectado' + (simklAccount.username ? ' como ' + simklAccount.username : ' ao Simkl')) : 'Não conectado';
   simklField('client-id').value = simklAccount.clientId || '';
   for (const id of ['client-field','connect']) simklField(id).classList.toggle('hidden', connected);
   for (const id of ['sync','disconnect']) simklField(id).classList.toggle('hidden', !connected);
@@ -381,8 +381,8 @@ async function refreshMdblistAccountCard(verify = false) {
 
   if (!key) {
     mdblistCardUsername = '';
-    accountEl.textContent = '';
-    accountEl.classList.add('hidden');
+    accountEl.textContent = 'Não conectado';
+    accountEl.classList.remove('hidden');
     connectBtn.classList.remove('hidden');
     syncBtn?.classList.add('hidden');
     disconnectBtn?.classList.add('hidden');

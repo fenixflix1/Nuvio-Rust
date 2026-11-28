@@ -5,6 +5,17 @@
 
 ---
 
+## Créditos e origem
+
+Este é o **projeto do Nuvio reescrito em Rust**: no PC é só uma versão mais leve do mesmo app, e a versão Android existe porque sim. 🙂
+
+- **Nuvio / [NuvioMedia](https://github.com/NuvioMedia/NuvioMobile)** — a ideia original do app é toda dele (Android e Desktop em Kotlin + Compose Multiplatform). É a referência visual deste projeto: layout, cores, cartões de rastreamento (SIMKL / MDBList), tela de detalhes, prateleiras da home e o ícone do app vêm de lá.
+- **Nuvio Enhanced** — pela ideia do **calendário de lançamentos** e pela seção de **tempo assistido**.
+
+O ícone aqui é o do app oficial (o `ic_launcher_foreground` do repositório do NuvioMobile) sobre a placa preta `#000000` usada como background do adaptive icon oficial. No celular o app aparece como **Nuvio Rust**.
+
+---
+
 ## Qual é a ideia do projeto?
 
 Recriar a experiência visual e funcional do **Nuvio Desktop** (originalmente em Kotlin / Compose Multiplatform + JVM) em uma base **100% Rust no backend**, mantendo compatibilidade com:

@@ -194,7 +194,15 @@ fn can_self_install_on_host(asset: Option<&GitHubAsset>) -> bool {
     {
         std::env::current_exe().is_ok_and(|p| p.exists())
     }
-    #[cfg(all(not(target_os = "linux"), not(target_os = "windows")))]
+    #[cfg(target_os = "android")]
+    {
+        a.name.to_ascii_lowercase().ends_with(".apk")
+    }
+    #[cfg(all(
+        not(target_os = "linux"),
+        not(target_os = "windows"),
+        not(target_os = "android")
+    ))]
     {
         false
     }
@@ -219,6 +227,9 @@ fn validate_downloaded_binary(head: &[u8], total_len: u64, os: &str) -> Result<(
         }
         "windows" if !head.starts_with(b"MZ") => {
             return Err("O arquivo baixado não é um executável Windows válido.".to_string());
+        }
+        "android" if !head.starts_with(b"PK\x03\x04") => {
+            return Err("O arquivo baixado não é um APK válido.".to_string());
         }
         _ => {}
     }
@@ -459,7 +470,23 @@ pub async fn download_and_install_update(
         Ok(())
     }
 
-    #[cfg(all(not(target_os = "linux"), not(target_os = "windows")))]
+    #[cfg(target_os = "android")]
+    {
+        // O APK fica no cache do app porque o instalador do sistema só lê o
+        // arquivo depois que o intent é aceito (FileProvider no manifest).
+        let apk_path = cache_dir.join("updates").join("nuvio-update.apk");
+        if let Err(err) = download_update_to(app, asset_url, &apk_path, expected_size).await {
+            let _ = std::fs::remove_file(&apk_path);
+            return Err(err);
+        }
+        crate::android_apk::install_apk(&apk_path)
+    }
+
+    #[cfg(all(
+        not(target_os = "linux"),
+        not(target_os = "windows"),
+        not(target_os = "android")
+    ))]
     {
         let _ = (app, cache_dir, asset_url, expected_size);
         Err("Atualização automática não suportada nesta plataforma.".to_string())
@@ -522,5 +549,32 @@ mod tests {
         assert!(validate_downloaded_binary(b"<html>404", 2_000_000, "linux").is_err());
         assert!(validate_downloaded_binary(b"MZ\x90\x00", 2_000_000, "windows").is_ok());
         assert!(validate_downloaded_binary(b"MZ\x90\x00", 128, "windows").is_err());
+        assert!(validate_downloaded_binary(b"PK\x03\x04\x14", 2_000_000, "android").is_ok());
+        assert!(validate_downloaded_binary(b"<html>404", 2_000_000, "android").is_err());
+    }
+
+    #[test]
+    fn selects_android_apk_assets() {
+        let assets = vec![
+            GitHubAsset {
+                name: "Nuvio-Android-universal.apk".to_string(),
+                browser_download_url: "https://github.com/fenixflix1/Nuvio-Rust/releases/download/v0.0.8/Nuvio-Android-universal.apk".to_string(),
+                size: 40_000_000,
+            },
+            GitHubAsset {
+                name: "Nuvio-Android-arm64.apk".to_string(),
+                browser_download_url: "https://github.com/fenixflix1/Nuvio-Rust/releases/download/v0.0.8/Nuvio-Android-arm64.apk".to_string(),
+                size: 30_000_000,
+            },
+        ];
+
+        assert_eq!(
+            select_platform_asset(&assets, "android", "aarch64").map(|a| a.name.as_str()),
+            Some("Nuvio-Android-arm64.apk")
+        );
+        assert_eq!(
+            select_platform_asset(&assets, "android", "x86_64").map(|a| a.name.as_str()),
+            Some("Nuvio-Android-universal.apk")
+        );
     }
 }

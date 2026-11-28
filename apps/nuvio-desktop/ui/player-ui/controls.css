@@ -3548,6 +3548,33 @@ button.action:focus-visible {
     display: none;
   }
 
+  /* Atalho de episódios (e próximo episódio) continuam no controle do celular;
+     ficam só com ícone para caber no pill. */
+  .action.optional#episodesButton:not([hidden]),
+  .action.optional#nextEpisodeButton:not([hidden]) {
+    display: flex;
+  }
+
+  .action.optional#episodesButton span,
+  .action.optional#nextEpisodeButton span {
+    display: none;
+  }
+
+  /* Se ainda faltar espaço, o pill rola em vez de cortar o último atalho. */
+  .action-pill {
+    flex: 0 1 auto;
+    min-width: 0;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .action-pill::-webkit-scrollbar {
+    display: none;
+  }
+
   .modal-layer {
     padding: 14px;
   }

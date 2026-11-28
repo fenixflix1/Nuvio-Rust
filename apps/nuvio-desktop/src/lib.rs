@@ -15,6 +15,7 @@ mod skip;
 mod simkl;
 mod mdblist_lib;
 mod updater;
+mod android_apk;
 
 use nuvio_core::integrations::addons::{
     AddonClient, AddonManifest, AddonStream, AddonSubtitle, MetaPreview,
@@ -1614,10 +1615,19 @@ async fn refresh_addon(
 }
 
 #[tauri::command]
-fn open_external_url(url: String) -> Result<(), String> {
+fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
     let trimmed = url.trim();
     if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
         return Err("URL inválida.".to_string());
+    }
+    // No Android/iOS não existe xdg-open: usa o intent do sistema (plugin-opener),
+    // senão o botão "Ver no GitHub" do atualizador não abria nada no APK.
+    if cfg!(any(target_os = "android", target_os = "ios")) {
+        use tauri_plugin_opener::OpenerExt;
+        return app
+            .opener()
+            .open_url(trimmed.to_string(), None::<&str>)
+            .map_err(|e| format!("Não foi possível abrir o navegador: {e}"));
     }
     #[cfg(target_os = "linux")]
     let spawn_res = Command::new("xdg-open").arg(trimmed).spawn();
@@ -1648,6 +1658,8 @@ async fn install_app_update(
     updater::download_and_install_update(&app, &state.paths.cache_dir, &asset_url, asset_size)
         .await?;
     state.player.stop();
+    // No Android quem assume é o instalador do sistema, aberto por cima do app.
+    #[cfg(not(target_os = "android"))]
     app.exit(0);
     Ok(())
 }
@@ -3039,6 +3051,7 @@ pub fn run() {
     let _ = tracing_subscriber::fmt::try_init();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             #[cfg(target_os = "android")]
             let paths = {

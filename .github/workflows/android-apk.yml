@@ -50,12 +50,38 @@ jobs:
         run: |
           cargo tauri android init --ci
           cargo tauri icon icons/icon.png
+          # Nome exibido embaixo do ícone no celular.
+          STRINGS="gen/android/app/src/main/res/values/strings.xml"
+          if [ -f "$STRINGS" ]; then
+            if grep -q 'name="app_name"' "$STRINGS"; then
+              sed -i 's|<string name="app_name">[^<]*</string>|<string name="app_name">Nuvio Rust</string>|' "$STRINGS"
+            else
+              sed -i 's|</resources>|    <string name="app_name">Nuvio Rust</string>\n</resources>|' "$STRINGS"
+            fi
+            grep 'app_name' "$STRINGS"
+          fi
           MANIFEST="gen/android/app/src/main/AndroidManifest.xml"
           if [ -f "$MANIFEST" ] && ! grep -q "usesCleartextTraffic" "$MANIFEST"; then
             sed -i 's/<application /<application android:usesCleartextTraffic="true" /' "$MANIFEST"
           fi
           if [ -f "$MANIFEST" ] && ! grep -q "screenOrientation" "$MANIFEST"; then
             sed -i 's/<activity /<activity android:screenOrientation="portrait" /' "$MANIFEST"
+          fi
+          # Atualização dentro do app: permissão de instalar APK e FileProvider do
+          # arquivo baixado em cache/updates (ver src/android_apk.rs).
+          if [ -f "$MANIFEST" ] && ! grep -q "REQUEST_INSTALL_PACKAGES" "$MANIFEST"; then
+            sed -i 's|<application |<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application |' "$MANIFEST"
+          fi
+          PATHS_XML="gen/android/app/src/main/res/xml/nuvio_file_paths.xml"
+          mkdir -p "$(dirname "$PATHS_XML")"
+          cat > "$PATHS_XML" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <cache-path name="nuvio_updates" path="updates/" />
+          </paths>
+          XML
+          if [ -f "$MANIFEST" ] && ! grep -q "nuvio.fileprovider" "$MANIFEST"; then
+            sed -i 's|</application>|    <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.nuvio.fileprovider" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/nuvio_file_paths" /></provider>\n    </application>|' "$MANIFEST"
           fi
 
       - name: Build Universal Android APK
