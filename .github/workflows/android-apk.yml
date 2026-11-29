@@ -61,17 +61,6 @@ jobs:
             grep 'app_name' "$STRINGS"
           fi
           MANIFEST="gen/android/app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ] && ! grep -q "usesCleartextTraffic" "$MANIFEST"; then
-            sed -i -E 's|<application([[:space:]>])|<application android:usesCleartextTraffic="true"\1|' "$MANIFEST"
-          fi
-          if [ -f "$MANIFEST" ] && ! grep -q "screenOrientation" "$MANIFEST"; then
-            sed -i -E 's|<activity([[:space:]>])|<activity android:screenOrientation="portrait"\1|' "$MANIFEST"
-          fi
-          # Atualização dentro do app: permissão de instalar APK e FileProvider do
-          # arquivo baixado em cache/updates (ver src/android_apk.rs).
-          if [ -f "$MANIFEST" ] && ! grep -q "REQUEST_INSTALL_PACKAGES" "$MANIFEST"; then
-            sed -i -E 's|<application([[:space:]>])|<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application\1|' "$MANIFEST"
-          fi
           PATHS_XML="gen/android/app/src/main/res/xml/nuvio_file_paths.xml"
           mkdir -p "$(dirname "$PATHS_XML")"
           cat > "$PATHS_XML" <<'XML'
@@ -80,12 +69,75 @@ jobs:
               <cache-path name="nuvio_updates" path="updates/" />
           </paths>
           XML
-          if [ -f "$MANIFEST" ] && ! grep -q "nuvio.fileprovider" "$MANIFEST"; then
-            sed -i 's|</application>|    <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.nuvio.fileprovider" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/nuvio_file_paths" /></provider>\n    </application>|' "$MANIFEST"
-          fi
-          grep -q "usesCleartextTraffic" "$MANIFEST"
+          python3 - "$MANIFEST" <<'PY'
+          import os, re, sys
+
+          manifest_path = sys.argv[1]
+          if not os.path.isfile(manifest_path):
+              raise SystemExit(f"Manifest não encontrado: {manifest_path}")
+
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              text = f.read()
+
+          if "REQUEST_INSTALL_PACKAGES" not in text:
+              text, n = re.subn(
+                  r"(<application\b)",
+                  r'<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    \1',
+                  text,
+                  count=1,
+              )
+              if n == 0:
+                  raise SystemExit("Tag <application> não encontrada para REQUEST_INSTALL_PACKAGES")
+
+          if 'android:usesCleartextTraffic="${usesCleartextTraffic}"' in text:
+              text = text.replace(
+                  'android:usesCleartextTraffic="${usesCleartextTraffic}"',
+                  'android:usesCleartextTraffic="true"',
+              )
+          elif "usesCleartextTraffic" not in text:
+              text, n = re.subn(
+                  r"<application\b",
+                  '<application\n        android:usesCleartextTraffic="true"',
+                  text,
+                  count=1,
+              )
+              if n == 0:
+                  raise SystemExit("Tag <application> não encontrada para usesCleartextTraffic")
+
+          if "screenOrientation" not in text:
+              text, n = re.subn(
+                  r"<activity\b",
+                  '<activity\n            android:screenOrientation="portrait"',
+                  text,
+                  count=1,
+              )
+              if n == 0:
+                  raise SystemExit("Tag <activity> não encontrada para screenOrientation")
+
+          if "nuvio.fileprovider" not in text:
+              provider = (
+                  '    <provider\n'
+                  '            android:name="androidx.core.content.FileProvider"\n'
+                  '            android:authorities="${applicationId}.nuvio.fileprovider"\n'
+                  '            android:exported="false"\n'
+                  '            android:grantUriPermissions="true">\n'
+                  '            <meta-data\n'
+                  '                android:name="android.support.FILE_PROVIDER_PATHS"\n'
+                  '                android:resource="@xml/nuvio_file_paths" />\n'
+                  '        </provider>\n    </application>'
+              )
+              text, n = re.subn(r"</application>", provider, text, count=1)
+              if n == 0:
+                  raise SystemExit("Tag </application> não encontrada para FileProvider")
+
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              f.write(text)
+          print(text)
+          PY
+          grep -q 'usesCleartextTraffic="true"' "$MANIFEST"
           grep -q "REQUEST_INSTALL_PACKAGES" "$MANIFEST"
           grep -q "nuvio.fileprovider" "$MANIFEST"
+          grep -q "screenOrientation" "$MANIFEST"
           test -s "$PATHS_XML"
 
       - name: Build Universal Android APK
