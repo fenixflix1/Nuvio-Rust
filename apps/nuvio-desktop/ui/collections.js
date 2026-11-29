@@ -13,21 +13,65 @@ function folderSources(folder) {
     : Array.isArray(folder.catalogSources) ? folder.catalogSources : [];
 }
 
+// Resolve as fontes da pasta em fontes executáveis. Aceita `addon` e `tmdb`
+// (TmdbCollectionSourceType do NuvioMobile) e devolve, em `resolved.issues`, o
+// motivo de cada fonte que não pôde ser usada — antes isso sumia em silêncio e a
+// pasta "não abria".
 function resolveCollectionSources(folder, addons) {
   const resolved = [];
+  const issues = [];
   for (const source of folderSources(folder)) {
     const provider = String(source.provider || 'addon').toLowerCase();
-    if (provider !== 'addon') continue;
-    const addon = (addons || []).find((candidate) => candidate.enabled && candidate.manifest?.id === source.addonId);
+
+    if (provider === 'tmdb') {
+      const tmdbSourceType = String(source.tmdbSourceType || source.tmdb_source_type || 'DISCOVER').toUpperCase();
+      const mediaRaw = String(source.mediaType || source.media_type || source.type || 'movie').toLowerCase();
+      const mediaType = mediaRaw === 'tv' || mediaRaw === 'series' ? 'series' : 'movie';
+      const tmdbId = source.tmdbId ?? source.tmdb_id ?? null;
+      const key = `tmdb:${tmdbSourceType}:${tmdbId || ''}:${mediaType}`;
+      if (resolved.some((item) => item.key === key)) continue;
+      resolved.push({
+        key,
+        provider: 'tmdb',
+        addonName: 'TMDB',
+        tmdbSourceType,
+        tmdbId,
+        mediaType,
+        sortBy: source.sortBy || source.sort_by || 'popularity.desc',
+        withGenres: source.withGenres || source.with_genres
+          || (Array.isArray(source.genres) ? source.genres.join(',') : source.genres) || null,
+        year: source.year || null,
+        genre: null,
+        skip: 0,
+        hasMore: false,
+      });
+      continue;
+    }
+
+    if (provider === 'trakt') {
+      issues.push('Trakt ainda não é suportado nas pastas');
+      continue;
+    }
+
+    const addon = (addons || []).find((candidate) => candidate.enabled
+      && (candidate.manifest?.id === source.addonId || candidate.manifest_url === source.addonId));
     const catalog = addon?.manifest?.catalogs?.find(
-      (candidate) => candidate.id === source.catalogId && candidate.type === source.type
+      (candidate) => candidate.id === source.catalogId && (!source.type || candidate.type === source.type)
     );
-    if (!addon || !catalog) continue;
+    if (!addon) {
+      issues.push(`addon ${source.addonId || 'desconhecido'} não está ativo`);
+      continue;
+    }
+    if (!catalog) {
+      issues.push(`catálogo ${source.catalogId || '?'} não existe em ${addon.manifest?.name || 'addon'}`);
+      continue;
+    }
     const genre = source.genre && String(source.genre).toLowerCase() !== 'none' ? String(source.genre).trim() : null;
     const key = `${addon.manifest.id}:${catalog.type}:${catalog.id}:${genre || ''}`;
     if (resolved.some((item) => item.key === key)) continue;
     resolved.push({
       key,
+      provider: 'addon',
       addonName: addon.manifest.name,
       manifestUrl: addon.manifest_url,
       mediaType: catalog.type,
@@ -38,12 +82,90 @@ function resolveCollectionSources(folder, addons) {
       hasMore: false,
     });
   }
+  resolved.issues = issues;
   return resolved;
 }
 
+function collectionSourcePayload(source) {
+  return {
+    tmdbSourceType: source.tmdbSourceType,
+    tmdbId: source.tmdbId,
+    mediaType: source.mediaType,
+    sortBy: source.sortBy,
+    withGenres: source.withGenres,
+    year: source.year,
+  };
+}
+
+function fetchCollectionSourcePage(source, skip) {
+  if (source.provider === 'tmdb') {
+    return invoke('tmdb_folder_items', { source: collectionSourcePayload(source), skip });
+  }
+  return invoke('load_catalog_page', {
+    manifestUrl: source.manifestUrl,
+    mediaType: source.mediaType,
+    catalogId: source.catalogId,
+    skip,
+    genre: source.genre,
+    search: null,
+  });
+}
+
+function renderCollectionFolderHeader(collection, folder, sources, issues) {
+  const header = document.querySelector('#tab-catalog .catalog-top-bar');
+  if (!header) return;
+  const cover = folder.coverImageUrl || folder.heroBackdropUrl || '';
+  if (cover) {
+    header.style.setProperty('--catalog-cover-url', `url("${String(cover).replace(/"/g, '%22')}")`);
+    header.classList.add('has-cover');
+  } else {
+    header.classList.remove('has-cover');
+    header.style.removeProperty('--catalog-cover-url');
+  }
+  const sub = document.getElementById('catalog-page-sub');
+  if (sub) {
+    const chips = [
+      ...sources.map((source) => `<span class="catalog-source-chip">${esc(source.addonName || 'Addon')}</span>`),
+      ...issues.map((issue) => `<span class="catalog-source-chip is-warning" title="${esc(issue)}">${esc(issue)}</span>`),
+    ].join('');
+    const desc = folder.description ? `<span class="catalog-folder-desc">${esc(folder.description)}</span>` : '';
+    sub.innerHTML = `<span class="catalog-folder-collection">${esc(collection.title || 'Coleção')}</span>${chips ? `<span class="catalog-source-chips">${chips}</span>` : ''}${desc}`;
+  }
+}
+
 function collectionTileShape(folder) {
-  const shape = String(folder.tileShape || 'LANDSCAPE').toUpperCase();
-  return shape === 'PORTRAIT' || shape === 'SQUARE' ? shape.toLowerCase() : 'landscape';
+  // NuvioMobile: tileShape default é "poster"; aceita também portrait/landscape/square.
+  const shape = String(folder.tileShape || folder.tile_shape || 'poster').toUpperCase();
+  if (shape === 'POSTER' || shape === 'PORTRAIT') return 'portrait';
+  if (shape === 'SQUARE') return 'square';
+  return 'landscape';
+}
+
+// No NuvioMobile o GIF da pasta é a própria imagem do card e anima quando o card
+// está visível (o Coil toca GIF/WebP animado; aqui usamos <img>/<video>).
+let collectionGifObserver = null;
+function collectionGifObserverInstance() {
+  if (typeof IntersectionObserver !== 'function') return null;
+  if (!collectionGifObserver) {
+    collectionGifObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const tile = entry.target;
+        if (entry.isIntersecting) tile.__startCollectionGif?.();
+        else tile.__stopCollectionGif?.();
+      }
+    }, { threshold: 0.35 });
+  }
+  return collectionGifObserver;
+}
+
+function stopCollectionGifObservers() {
+  if (!collectionGifObserver) return;
+  collectionGifObserver.disconnect();
+  collectionGifObserver = null;
+}
+
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
 }
 
 function collectionGifMedia(url) {
@@ -81,7 +203,8 @@ function createCollectionTile(collection, folder, addons) {
   // when the folder has no cover of its own.
   const logoUrl = coverUrl ? '' : (folder.titleLogoUrl || '');
   const showTitle = !folder.hideTitle && !logoUrl;
-  const gifUrl = folder.focusGifEnabled === false ? '' : String(folder.focusGifUrl || '').trim();
+  const gifAllowed = folder.focusGifEnabled !== false && folder.mobileFocusGifEnabled !== false && !prefersReducedMotion();
+  const gifUrl = gifAllowed ? String(folder.focusGifUrl || '').trim() : '';
 
   const placeholder = () => {
     const fallback = document.createElement('span');
@@ -98,6 +221,10 @@ function createCollectionTile(collection, folder, addons) {
     cover.loading = 'lazy';
     cover.decoding = 'async';
     cover.draggable = false;
+    // Crossfade do Coil no NuvioMobile: a capa entra suave em vez de aparecer seca.
+    const revealCover = () => cover.classList.add('is-loaded');
+    cover.addEventListener('load', revealCover, { once: true });
+    if (cover.complete && cover.naturalWidth) revealCover();
     cover.addEventListener('error', () => {
       cover.remove();
       placeholder();
@@ -142,17 +269,29 @@ function createCollectionTile(collection, folder, addons) {
         gif = collectionGifMedia(gifUrl);
         if (!gif) return;
         gif.classList.add('collection-folder-gif');
+        gif.addEventListener('load', () => gif.classList.add('is-loaded'), { once: true });
         tile.insertBefore(gif, shade);
       }
       if (gif.tagName === 'VIDEO') gif.play().catch(() => {});
+      gif.classList.add('is-active');
     };
     const stop = () => {
       if (gif?.tagName === 'VIDEO') gif.pause();
+      gif?.classList.remove('is-active');
     };
-    tile.addEventListener('pointerenter', start);
-    tile.addEventListener('focus', start);
-    tile.addEventListener('pointerleave', stop);
-    tile.addEventListener('blur', stop);
+    tile.__startCollectionGif = start;
+    tile.__stopCollectionGif = stop;
+
+    const observer = isMobileLayout() && !prefersReducedMotion() ? collectionGifObserverInstance() : null;
+    if (observer) {
+      // Celular: anima sozinho quando o card está na tela, como no NuvioMobile.
+      observer.observe(tile);
+    } else {
+      tile.addEventListener('pointerenter', start);
+      tile.addEventListener('focus', start);
+      tile.addEventListener('pointerleave', stop);
+      tile.addEventListener('blur', stop);
+    }
   }
 
   tile.addEventListener('click', () => {
@@ -165,6 +304,7 @@ function createCollectionTile(collection, folder, addons) {
 function renderHomeCollections() {
   const container = document.getElementById('home-collections-container');
   if (!container) return;
+  stopCollectionGifObservers();
   container.replaceChildren();
   const collections = homeCollections.filter(
     (collection) => collection && Array.isArray(collection.folders) && collection.folders.length
@@ -275,47 +415,50 @@ function clearHomeCollections() {
 
 async function openCollectionFolder(collection, folder, addons) {
   const sources = resolveCollectionSources(folder, addons);
-  if (!sources.length) {
-    showToast('Nenhum catálogo de addon ativo nesta pasta.');
-    return;
-  }
+  const issues = sources.issues || [];
   const request = ++collectionFolderRequest;
   activeCatalog = {
     title: folder.title || collection.title || 'Coleção',
     addonName: collection.title || 'Coleção',
     sources,
     items: [],
-    media_type: sources[0].mediaType,
-    manifestUrl: sources[0].manifestUrl,
-    catalogId: sources[0].catalogId,
-    genre: sources[0].genre,
+    media_type: sources[0]?.mediaType || 'movie',
+    manifestUrl: sources[0]?.manifestUrl,
+    catalogId: sources[0]?.catalogId,
+    genre: sources[0]?.genre,
   };
   document.getElementById('catalog-page-title').textContent = activeCatalog.title;
-  document.getElementById('catalog-page-sub').textContent = sources.length === 1
-    ? sources[0].addonName
-    : `${sources.length} catálogos • ${collection.title || 'Coleção'}`;
-  document.getElementById('catalog-full-status').textContent = 'Carregando catálogos…';
+  renderCollectionFolderHeader(collection, folder, sources, issues);
+  document.getElementById('catalog-full-status').textContent = sources.length ? 'Carregando catálogos…' : '';
   document.getElementById('catalog-full-grid').innerHTML = '';
   document.getElementById('btn-catalog-load-more').classList.add('hidden');
   setTab('catalog');
 
-  const pages = await Promise.allSettled(sources.map((source) => invoke('load_catalog_page', {
-    manifestUrl: source.manifestUrl,
-    mediaType: source.mediaType,
-    catalogId: source.catalogId,
-    skip: 0,
-    genre: source.genre,
-    search: null,
-  })));
+  if (!sources.length) {
+    // Antes isto só mostrava um toast e a pasta parecia "não abrir".
+    document.getElementById('catalog-full-status').textContent = issues.length
+      ? `Esta pasta não tem fontes disponíveis: ${issues.join('; ')}.`
+      : 'Esta pasta não tem nenhuma fonte configurada.';
+    return;
+  }
+
+  const pages = await Promise.allSettled(sources.map((source) => fetchCollectionSourcePage(source, 0)));
   if (request !== collectionFolderRequest) return;
 
   const seen = new Set();
+  const failures = [];
   pages.forEach((result, index) => {
     const source = sources[index];
-    const page = result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : [];
+    if (result.status === 'rejected') {
+      failures.push(`${source.addonName || 'fonte'}: ${String(result.reason?.message || result.reason || 'falhou')}`);
+      source.hasMore = false;
+      return;
+    }
+    const page = Array.isArray(result.value) ? result.value : [];
     source.skip = page.length;
-    source.hasMore = page.length >= 10;
+    source.hasMore = page.length >= (source.provider === 'tmdb' ? 20 : 10);
     for (const item of page) {
+      if (!item) continue;
       const key = `${item.type}:${item.id}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -323,8 +466,17 @@ async function openCollectionFolder(collection, folder, addons) {
     }
   });
   renderFullCatalogGrid();
-  document.getElementById('catalog-full-status').textContent = activeCatalog.items.length
-    ? '' : 'Nenhum título encontrado nas fontes desta pasta.';
+  const statusEl = document.getElementById('catalog-full-status');
+  if (!activeCatalog.items.length) {
+    const reasons = [...issues, ...failures];
+    statusEl.textContent = reasons.length
+      ? `Nenhum título encontrado. ${reasons.join('; ')}`
+      : 'Nenhum título encontrado nas fontes desta pasta.';
+  } else if (failures.length) {
+    statusEl.textContent = `Algumas fontes falharam — ${failures.join('; ')}`;
+  } else {
+    statusEl.textContent = '';
+  }
   document.getElementById('btn-catalog-load-more').classList.toggle(
     'hidden', !sources.some((source) => source.hasMore)
   );
@@ -340,14 +492,7 @@ async function loadMoreCollectionFolder() {
   status.textContent = 'Carregando mais títulos…';
   try {
     const pending = catalog.sources.filter((source) => source.hasMore);
-    const pages = await Promise.allSettled(pending.map((source) => invoke('load_catalog_page', {
-      manifestUrl: source.manifestUrl,
-      mediaType: source.mediaType,
-      catalogId: source.catalogId,
-      skip: source.skip,
-      genre: source.genre,
-      search: null,
-    })));
+    const pages = await Promise.allSettled(pending.map((source) => fetchCollectionSourcePage(source, source.skip)));
     if (request !== collectionFolderRequest || catalog !== activeCatalog) return;
 
     const seen = new Set(catalog.items.map((item) => `${item.type}:${item.id}`));
@@ -355,7 +500,7 @@ async function loadMoreCollectionFolder() {
       const source = pending[index];
       const page = result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : [];
       source.skip += page.length;
-      source.hasMore = page.length >= 10;
+      source.hasMore = page.length >= (source.provider === 'tmdb' ? 20 : 10);
       for (const item of page) {
         const key = `${item.type}:${item.id}`;
         if (seen.has(key)) continue;

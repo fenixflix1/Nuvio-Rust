@@ -6598,3 +6598,580 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
     transition: none;
   }
 }
+
+/* ==========================================================================
+   PLAYER ANDROID: LEGENDAS ESTILIZADAS, AJUSTES NO PLAYER E MINI PLAYER
+   (paridade com o PlayerControls.kt / SubtitleStylePanel.kt do NuvioMobile)
+   ========================================================================== */
+
+.player-subtitle-overlay {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  max-width: 92%;
+  padding: 2px 10px;
+  border-radius: 6px;
+  text-align: center;
+  white-space: pre-line;
+  line-height: 1.25;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms linear;
+}
+
+.player-subtitle-overlay.is-visible {
+  opacity: 1;
+}
+
+.player-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.1);
+  color: #FFFFFF;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.player-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.player-icon-btn:active {
+  transform: scale(0.94);
+}
+
+/* Painel de ajustes do player */
+.player-settings-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.player-settings-sheet[hidden] {
+  display: none;
+}
+
+.player-settings-card {
+  width: min(560px, 100%);
+  max-height: 80vh;
+  overflow-y: auto;
+  padding: 16px 18px calc(18px + env(safe-area-inset-bottom));
+  border-radius: 18px 18px 0 0;
+  background: #141414;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.6);
+  color: #FFFFFF;
+}
+
+.player-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 15px;
+}
+
+.player-settings-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.player-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  font-size: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.player-settings-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.player-settings-stepper button {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.player-settings-stepper strong {
+  min-width: 24px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Mini player (PiP dentro do app) */
+.mini-player-controls {
+  display: none;
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 95;
+  gap: 6px;
+}
+
+.mini-player-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.65);
+  color: #FFFFFF;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+body.mini-player-active #view-player.mini-player {
+  position: fixed;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  left: auto;
+  top: auto;
+  width: min(58vw, 280px);
+  height: auto;
+  aspect-ratio: 16 / 9;
+  z-index: 80;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #000000;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+}
+
+body.mini-player-active #view-player.mini-player .player-shell,
+body.mini-player-active #view-player.mini-player .player-video-stage {
+  height: 100%;
+  width: 100%;
+}
+
+body.mini-player-active #view-player.mini-player .player-topbar,
+body.mini-player-active #view-player.mini-player .player-bottombar,
+body.mini-player-active #view-player.mini-player .player-mobile-center-bar,
+body.mini-player-active #view-player.mini-player .player-mobile-seek-pulse,
+body.mini-player-active #view-player.mini-player .player-subtitle-overlay,
+body.mini-player-active #view-player.mini-player .player-stage-status {
+  display: none !important;
+}
+
+body.mini-player-active .mini-player-controls {
+  display: flex;
+}
+
+/* ==========================================================================
+   COLEÇÕES / GIFS / PERFIS — paridade com o NuvioMobile (cmp-rewrite)
+   Lá o GIF da pasta é a imagem do card e anima quando está visível (Coil),
+   as capas entram com crossfade e os avatares de perfil podem ser GIF/WebP
+   animado. Aqui o equivalente em WebView, com a mesma suavidade.
+   ========================================================================== */
+
+:root {
+  --nv-ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Capa da coleção: crossfade ao carregar (Coil crossfade no mobile) */
+.collection-folder-media {
+  opacity: 0;
+  transition: opacity 0.35s var(--nv-ease-smooth), transform 0.45s var(--nv-ease-smooth);
+}
+
+.collection-folder-media.is-loaded {
+  opacity: 1;
+}
+
+/* GIF/vídeo da pasta: entra suave e toca sozinho quando o card está na tela */
+.collection-folder-gif {
+  opacity: 0;
+  transition: opacity 0.28s var(--nv-ease-smooth);
+}
+
+.collection-folder-gif.is-active {
+  opacity: 1;
+}
+
+.collection-folder {
+  transition: transform 0.3s var(--nv-ease-smooth), box-shadow 0.3s var(--nv-ease-smooth);
+}
+
+.collection-folder:active {
+  transform: scale(0.985);
+}
+
+.collection-row {
+  scroll-behavior: smooth;
+  overscroll-behavior-x: contain;
+}
+
+/* Avatares de perfil (GIF/WebP animado): entrada suave como no ProfileSwitcherTab */
+.profile-avatar-lg img,
+.mini-avatar img,
+#sidebar-avatar img,
+#topnav-avatar img {
+  animation: nvAvatarIn 0.28s var(--nv-ease-smooth) both;
+}
+
+@keyframes nvAvatarIn {
+  from { opacity: 0; transform: scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+
+.switcher-row.active .mini-avatar {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 75%, transparent),
+    0 0 16px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .collection-folder-media,
+  .collection-folder-gif,
+  .collection-folder,
+  .profile-avatar-lg img,
+  .mini-avatar img,
+  #sidebar-avatar img,
+  #topnav-avatar img {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* === TELA DE DETALHES: seções configuráveis e estilo lista === */
+
+.nv-segment {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-card) 80%, #000);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  align-self: flex-start;
+}
+
+.nv-segment button {
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s var(--nv-ease-smooth), color 0.18s var(--nv-ease-smooth);
+}
+
+.nv-segment button.active {
+  background: color-mix(in srgb, var(--accent) 20%, var(--bg-elevated));
+  color: var(--text-primary);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.nv-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.nv-order-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-card) 65%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  transition: opacity 0.18s var(--nv-ease-smooth), border-color 0.18s var(--nv-ease-smooth);
+}
+
+.nv-order-row.is-off { opacity: 0.5; }
+.nv-order-row.is-fixed { border-style: dashed; }
+
+.nv-order-index {
+  width: 20px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.nv-order-row .nv-copy { flex: 1; }
+.nv-order-row .nv-copy em { font-style: normal; opacity: 0.7; }
+
+.nv-order-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nv-order-actions button {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.nv-order-actions button:hover:not(:disabled) { color: var(--text-primary); border-color: var(--focus-ring); }
+.nv-order-actions button:disabled { opacity: 0.3; cursor: default; }
+.nv-order-eye.is-on { color: var(--accent); }
+
+/* Episódios em lista (MetaEpisodeCardStyle.List do NuvioMobile) */
+.episodes-grid.is-list {
+  flex-direction: column;
+  overflow-x: visible;
+  gap: 10px;
+  cursor: default;
+}
+
+.episodes-grid.is-list .episode-card {
+  width: 100%;
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  border-radius: 14px;
+}
+
+.episodes-grid.is-list .episode-card:hover { transform: none; }
+
+.episodes-grid.is-list .episode-thumb-wrap {
+  width: 178px;
+  flex: 0 0 178px;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  align-self: center;
+  margin: 8px 0 8px 8px;
+}
+
+.episodes-grid.is-list .episode-card-body {
+  padding: 12px 16px 12px 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.episodes-grid.is-list .episode-card-desc { -webkit-line-clamp: 3; }
+
+@media (max-width: 720px) {
+  .episodes-grid.is-list .episode-thumb-wrap { width: 120px; flex-basis: 120px; }
+  .episodes-grid.is-list .episode-card-desc { -webkit-line-clamp: 2; }
+}
+
+.detail-ep-style-btn { font-size: 12px; }
+
+/* Episódios em lista sem miniatura: a etiqueta T1 E1 fica sozinha, sem caixa vazia */
+.episodes-grid.is-list .episode-card.no-thumb .episode-thumb-wrap {
+  width: auto;
+  flex: 0 0 auto;
+  aspect-ratio: auto;
+  background: none;
+  overflow: visible;
+  margin: 14px 0 14px 14px;
+  align-self: flex-start;
+}
+
+.episodes-grid.is-list .episode-card.no-thumb .episode-ep-tag {
+  position: static;
+  display: inline-block;
+}
+
+.episodes-grid.is-list .episode-card.no-thumb .episode-card-body {
+  padding-left: 0;
+}
+
+/* === BIBLIOTECA NATIVA: seções por status === */
+
+.library-status-section .library-shelf-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.library-status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.library-status-dot-watching { background: #3ddc84; color: #3ddc84; }
+.library-status-dot-planned { background: #4f9cf9; color: #4f9cf9; }
+.library-status-dot-completed { background: #b0b6be; color: #b0b6be; }
+.library-status-dot-hold { background: #f5b942; color: #f5b942; }
+.library-status-dot-dropped { background: #ef5350; color: #ef5350; }
+
+.library-status-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--bg-card) 80%, transparent);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+.context-status-row {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.context-status-row > span { flex: 1; text-align: left; }
+
+.context-status-row select {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  max-width: 58%;
+}
+
+/* === PASTA DE COLEÇÃO: cabeçalho com capa e chips de fontes === */
+
+#tab-catalog .catalog-top-bar {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+}
+
+#tab-catalog .catalog-top-bar.has-cover {
+  background-image: var(--catalog-cover-url);
+  background-size: cover;
+  background-position: center 30%;
+  min-height: 132px;
+  align-items: flex-end;
+  padding: 18px;
+}
+
+#tab-catalog .catalog-top-bar.has-cover::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(8, 8, 10, 0.92), rgba(8, 8, 10, 0.45) 70%, rgba(8, 8, 10, 0.75));
+  z-index: 0;
+}
+
+#tab-catalog .catalog-top-bar > * {
+  position: relative;
+  z-index: 1;
+}
+
+#catalog-page-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.catalog-source-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.catalog-source-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--bg-card) 70%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.catalog-source-chip.is-warning {
+  color: #f6c56b;
+  border-color: rgba(246, 197, 107, 0.4);
+  background: rgba(246, 197, 107, 0.08);
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog-folder-desc {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* ---- Reprodução: áudio/legendas do NuvioMobile + áudio de outra fonte ---- */
+.nv-value.nv-value-wide {
+  min-width: 190px;
+  max-width: 240px;
+}
+
+.streams-audio-source {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  margin: 2px 0 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.streams-audio-source.hidden {
+  display: none;
+}
+
+.streams-audio-source-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+}
+
+.streams-audio-source-select {
+  flex: 1;
+  min-width: 0;
+  max-width: 320px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+}
+
+.streams-audio-source-select:focus {
+  outline: 2px solid rgba(255, 255, 255, 0.3);
+  outline-offset: 1px;
+}

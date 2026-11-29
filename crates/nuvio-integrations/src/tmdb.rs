@@ -98,6 +98,34 @@ impl TmdbClient {
         self.get_resource(&format!("collection/{id}"), "").await
     }
 
+    /// GET genérico da API v3, usado pelas pastas de coleção com fontes TMDB
+    /// (lista, coleção, produtora, emissora, pessoa, diretor e discover).
+    pub async fn get(&self, path: &str, params: &[(&str, String)]) -> Result<Value> {
+        let mut query: Vec<(String, String)> = vec![
+            ("api_key".to_string(), self.api_key.clone()),
+            ("language".to_string(), self.language.clone()),
+        ];
+        query.extend(params.iter().map(|(k, v)| ((*k).to_string(), v.clone())));
+        let resp = self
+            .http
+            .get(format!(
+                "{TMDB_BASE_URL}/{}",
+                path.trim_start_matches('/')
+            ))
+            .query(&query)
+            .send()
+            .await?;
+        let status = resp.status();
+        let body = resp.text().await?;
+        if !status.is_success() {
+            return Err(IntegrationError::Api {
+                status: status.as_u16(),
+                body,
+            });
+        }
+        Ok(serde_json::from_str(&body)?)
+    }
+
     pub async fn person(&self, person_id: u64) -> Result<Value> {
         self.get_resource(
             &format!("person/{person_id}"),

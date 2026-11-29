@@ -89,6 +89,7 @@ struct AuthStatusResponse {
 
 #[derive(Debug, Serialize)]
 struct DiagnosticsResponse {
+    version: &'static str,
     os: &'static str,
     arch: &'static str,
     config_dir: String,
@@ -113,6 +114,33 @@ fn default_nav_mode() -> String {
 }
 fn default_cw_style() -> String {
     "card".to_string()
+}
+fn default_episode_card_style() -> String {
+    "horizontal".to_string()
+}
+
+/// Junta o idioma preferido e o secundário numa única lista de prioridade do mpv.
+#[allow(dead_code)]
+fn join_lang_prefs(primary: &str, secondary: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for value in [primary, secondary] {
+        let trimmed = value.trim();
+        if !trimmed.is_empty() && !parts.contains(&trimmed) {
+            parts.push(trimmed);
+        }
+    }
+    parts.join(",")
+}
+
+/// Modo noturno do NuvioMobile → filtro de normalização de volume do mpv.
+#[allow(dead_code)]
+fn night_mode_filter(mode: &str) -> Option<&'static str> {
+    match mode.trim().to_lowercase().as_str() {
+        "low" => Some("dynaudnorm=f=200:g=9"),
+        "medium" => Some("dynaudnorm=f=150:g=15"),
+        "high" => Some("dynaudnorm=f=100:g=25"),
+        _ => None,
+    }
 }
 fn default_detail_bg_mode() -> String {
     "cinematic".to_string()
@@ -211,6 +239,21 @@ struct DesktopSettings {
     preferred_audio_lang: String,
     #[serde(default = "default_pref_sub")]
     preferred_sub_lang: String,
+    /// Segunda prioridade de idioma de áudio (NuvioMobile: SecondaryAudioLanguage).
+    #[serde(default)]
+    secondary_preferred_audio_lang: String,
+    /// Segunda prioridade de idioma de legenda (SecondarySubtitleLanguage).
+    #[serde(default)]
+    secondary_preferred_sub_lang: String,
+    /// Selecionar legenda automaticamente ao abrir o vídeo.
+    #[serde(default = "default_true_val")]
+    auto_subtitle_select: bool,
+    /// Remover marcações SDH das legendas (libass `sub-filter-sdh`).
+    #[serde(default)]
+    subtitle_strip_sdh: bool,
+    /// Normalização de volume (modo noturno): off | low | medium | high.
+    #[serde(default)]
+    night_mode: String,
     #[serde(default = "default_true_val")]
     skip_intro_enabled: bool,
     #[serde(default)]
@@ -241,6 +284,15 @@ struct DesktopSettings {
     progress_source: String,
     #[serde(default = "default_subtitle_style")]
     subtitle_style: SubtitleStylePayload,
+    /// Ordem das seções da tela de detalhes (MetaScreenSectionKey do NuvioMobile).
+    #[serde(default)]
+    detail_sections: Vec<String>,
+    /// Seções ocultas na tela de detalhes.
+    #[serde(default)]
+    detail_hidden_sections: Vec<String>,
+    /// "horizontal" (cartões) ou "list" (lista) para os episódios.
+    #[serde(default = "default_episode_card_style")]
+    episode_card_style: String,
 }
 
 impl Default for DesktopSettings {
@@ -270,6 +322,11 @@ impl Default for DesktopSettings {
             show_file_size_badge: true,
             preferred_audio_lang: default_pref_audio(),
             preferred_sub_lang: default_pref_sub(),
+            secondary_preferred_audio_lang: String::new(),
+            secondary_preferred_sub_lang: String::new(),
+            auto_subtitle_select: true,
+            subtitle_strip_sdh: false,
+            night_mode: String::new(),
             skip_intro_enabled: true,
             auto_skip_intro: false,
             auto_skip_outro: false,
@@ -285,6 +342,9 @@ impl Default for DesktopSettings {
             library_source: default_library_source(),
             progress_source: default_library_source(),
             subtitle_style: default_subtitle_style(),
+            detail_sections: Vec::new(),
+            detail_hidden_sections: Vec::new(),
+            episode_card_style: default_episode_card_style(),
         }
     }
 }
@@ -1480,6 +1540,7 @@ fn get_diagnostics(state: State<'_, AppState>) -> DiagnosticsResponse {
     };
 
     DiagnosticsResponse {
+        version: env!("CARGO_PKG_VERSION"),
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
         config_dir: state.paths.config_dir.display().to_string(),
@@ -2187,6 +2248,54 @@ fn toggle_library_item(state: State<'_, AppState>, item: Value) -> Result<bool, 
     Ok(!exists)
 }
 
+/// Status nativos da biblioteca (planejando/assistindo/concluído/em espera/cancelado).
+/// Ficam num único mapa JSON no KV para não depender do schema do servidor da conta.
+#[tauri::command]
+fn library_status_map(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let key = format!("map_{}", active_profile_idx(&state.kv));
+    let raw = state
+        .kv
+        .namespace("library_status")
+        .get_string(&key)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "{}".to_string());
+    Ok(serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({})))
+}
+
+#[tauri::command]
+fn set_library_status(
+    state: State<'_, AppState>,
+    key: String,
+    status: Option<String>,
+) -> Result<(), String> {
+    let namespace = state.kv.namespace("library_status");
+    let map_key = format!("map_{}", active_profile_idx(&state.kv));
+    let raw = namespace
+        .get_string(&map_key)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "{}".to_string());
+    let mut map: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str::<serde_json::Value>(&raw)
+            .ok()
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
+    match status {
+        Some(value) if !value.trim().is_empty() => {
+            map.insert(key, serde_json::Value::String(value.trim().to_string()));
+        }
+        _ => {
+            map.remove(&key);
+        }
+    }
+    let payload = serde_json::Value::Object(map).to_string();
+    namespace
+        .put_string(&map_key, Some(payload.as_str()))
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 async fn list_watched_keys(state: State<'_, AppState>) -> Result<Vec<String>, String> {
     let mut keys = load_watched_keys_inner(&state.kv);
@@ -2356,6 +2465,7 @@ async fn player_play(
     start_secs: Option<f64>,
     initial_controls_json: Option<String>,
     anime: Option<bool>,
+    audio_url: Option<String>,
 ) -> Result<String, String> {
     let clean_url = url.trim().to_string();
     if clean_url.is_empty() {
@@ -2363,16 +2473,28 @@ async fn player_play(
     }
     #[cfg(target_os = "android")]
     {
-        let _ = (app, window, state, headers, x, y, w, h, start_secs, initial_controls_json, anime);
+        let _ = (app, window, state, headers, x, y, w, h, start_secs, initial_controls_json, anime, audio_url);
         return Ok("webview:html5".to_string());
     }
     #[cfg(not(target_os = "android"))]
     {
     let settings = load_settings_inner(&state.kv);
-    let options = settings
+    let mut options = settings
         .playback
         .prepare(anime.unwrap_or(false), &state.paths.cache_dir)?
-        .with_languages(&settings.preferred_audio_lang, &settings.preferred_sub_lang);
+        .with_languages(
+            &join_lang_prefs(&settings.preferred_audio_lang, &settings.secondary_preferred_audio_lang),
+            &join_lang_prefs(&settings.preferred_sub_lang, &settings.secondary_preferred_sub_lang),
+        );
+    if !settings.auto_subtitle_select {
+        options.options.push(("sub-auto", "no"));
+    }
+    if settings.subtitle_strip_sdh {
+        options.options.push(("sub-filter-sdh", "yes"));
+    }
+    if let Some(filter) = night_mode_filter(&settings.night_mode) {
+        options.options.push(("af", filter));
+    }
     if settings.external_player_enabled {
         return launch_mpv_external(&state, &clean_url, headers, &options);
     }
@@ -2397,6 +2519,7 @@ async fn player_play(
         controls_url,
         initial_controls_json,
         &options,
+        audio_url.as_deref(),
     );
     match res {
         Ok(has_overlay) => {
@@ -2717,7 +2840,10 @@ fn launch_mpv(
     let options = settings
         .playback
         .prepare(anime.unwrap_or(false), &state.paths.cache_dir)?
-        .with_languages(&settings.preferred_audio_lang, &settings.preferred_sub_lang);
+        .with_languages(
+            &join_lang_prefs(&settings.preferred_audio_lang, &settings.secondary_preferred_audio_lang),
+            &join_lang_prefs(&settings.preferred_sub_lang, &settings.secondary_preferred_sub_lang),
+        );
     launch_mpv_external(&state, clean_url, headers, &options)
 }
 
@@ -3115,6 +3241,8 @@ pub fn run() {
             configure_server,
             select_profile,
             pull_account_library,
+            library_status_map,
+            set_library_status,
             pull_account_collections,
             start_continue_watching,
             start_home_catalogs,
@@ -3139,6 +3267,7 @@ pub fn run() {
             party::party_remove_member,
             services::tmdb_season_episodes,
             services::tmdb_next_episodes,
+            services::tmdb_folder_items,
             services::calendar_episodes,
             services::person_details,
             services::resolve_people_photos,

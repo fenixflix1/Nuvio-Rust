@@ -417,6 +417,10 @@ function setTab(tab) {
 }
 
 function handleBackNavigation() {
+  if (miniPlayerActive) {
+    exitMiniPlayer();
+    return;
+  }
   if (document.getElementById('view-party')?.classList.contains('active')) {
     showView('view-app');
     return;
@@ -971,12 +975,28 @@ document.getElementById('btn-topnav-profile').addEventListener('click', (event) 
 // Sem um listener de "back-button" o Tauri fecha a atividade; com ele, o app
 // navega de volta (detalhes → lista anterior, player → tela anterior, etc.).
 async function registerAndroidBackButton() {
-  const core = window.__TAURI__?.core;
-  if (!core?.addPluginListener) return;
+  const tauri = window.__TAURI__;
+  if (!tauri) return;
+  // Tauri 2.9+ expõe oficialmente o botão voltar do Android em app.onBackButtonPress.
+  // (Ouvir "app/back-button" via addPluginListener não registra nada e o sistema
+  //  não sabe que o app quer tratar o voltar.)
   try {
-    await core.addPluginListener('app', 'back-button', () => { handleBackNavigation(); });
-  } catch {
-    // Desktop não tem esse plugin: ignora.
+    if (typeof tauri.app?.onBackButtonPress === 'function') {
+      await tauri.app.onBackButtonPress(() => { handleBackNavigation(); });
+      return;
+    }
+  } catch (error) {
+    console.warn('back-button (onBackButtonPress) indisponível', error);
+  }
+  const core = tauri.core;
+  if (!core?.addPluginListener) return;
+  for (const eventName of ['back-button', 'backButton']) {
+    try {
+      await core.addPluginListener('app', eventName, () => { handleBackNavigation(); });
+      return;
+    } catch {
+      // Tenta o próximo nome; no desktop não existe nenhum dos dois.
+    }
   }
 }
 
@@ -1117,6 +1137,7 @@ async function refreshWatchedKeys() {
 
 async function refreshLibraryState(force = false) {
   try {
+    if (typeof refreshLibraryStatusMap === 'function') await refreshLibraryStatusMap(force);
     const source = activeLibrarySource();
     if (source === 'mdblist') {
       const snap = await invoke('mdblist_library_sync', { force: Boolean(force) });
@@ -1197,6 +1218,14 @@ async function toggleItemLibrary(meta) {
     catch(e) {showToast(String(e)); return !saved;}
   } else {
     saved = await invoke('toggle_library_item', { item: payload });
+    // Biblioteca nativa: entra como "Planejando assistir" e perde o status ao sair.
+    if (typeof setLibraryItemStatus === 'function') {
+      await setLibraryItemStatus(
+        { content_id: meta.id, content_type: meta.type || 'movie' },
+        saved ? 'planned' : null,
+        { silent: true, skipTrackers: true }
+      );
+    }
   }
   await refreshLibraryState();
   showToast(saved ? 'Adicionado à Biblioteca' : 'Removido da Biblioteca');
@@ -1247,6 +1276,11 @@ async function toggleItemWatched(contentId, contentType, title, season = null, e
   const key = epWatchKey(contentId, season, episode);
   if (watched) watchedSet.add(key);
   else watchedSet.delete(key);
+  // Concluir um filme (ou a série inteira) move o título para "Concluído"
+  // na biblioteca e nos serviços conectados.
+  if (watched && season == null && episode == null && typeof syncLibraryStatusFromWatch === 'function') {
+    syncLibraryStatusFromWatch(contentId, contentType || 'movie', { completed: true }).catch(() => {});
+  }
   showToast(watched ? 'Marcado como assistido' : 'Desmarcado como assistido');
   return watched;
 }
@@ -1393,6 +1427,9 @@ function openPosterContextMenu(item, extraActions = [], sourceEl = null) {
   const isWatched = watchedSet.has(item.id);
   const artUrl = item.poster || item.banner || '';
   const isLandscape = !item.poster && !!item.banner;
+  const libStatus = inLib && typeof libraryItemStatus === 'function'
+    ? libraryItemStatus({ content_id: item.id, content_type: item.type, entry: item.entry })
+    : null;
 
   const icoInfo = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2"/></svg>';
   const icoPlay = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>';
@@ -1415,6 +1452,14 @@ function openPosterContextMenu(item, extraActions = [], sourceEl = null) {
       <button class="context-action-item" data-ctx-act="streams">${icoPlay}<span>Buscar Streams</span></button>
       <button class="context-action-item" data-ctx-act="library">${icoLib}<span>${inLib ? 'Remover da Biblioteca' : 'Salvar na Biblioteca'}</span></button>
       <button class="context-action-item" data-ctx-act="watched">${icoWatch}<span>${isWatched ? 'Desmarcar como Assistido' : 'Marcar como Assistido'}</span></button>
+      ${libStatus && typeof LIBRARY_STATUS_DEFS !== 'undefined' ? `
+        <label class="context-action-item context-status-row">
+          <span>Seção</span>
+          <select data-ctx-status>
+            ${LIBRARY_STATUS_DEFS.map((def) => `<option value="${def.id}"${def.id === libStatus ? ' selected' : ''}>${esc(def.label)}</option>`).join('')}
+          </select>
+        </label>
+      ` : ''}
       ${extraActions.map((act, i) => `<button class="context-action-item ${act.danger ? 'danger' : ''}" data-extra-idx="${i}">${icoAct}<span>${esc(act.label)}</span></button>`).join('')}
     </div>
   `;
@@ -1468,6 +1513,12 @@ function openPosterContextMenu(item, extraActions = [], sourceEl = null) {
     await toggleItemWatched(item.id, item.type, item.name || item.title, null, null);
     refreshPosterWatchedBadges();
   };
+  card.querySelector('[data-ctx-status]')?.addEventListener('change', async (event) => {
+    const nextStatus = event.target.value;
+    closeContextMenu();
+    if (typeof setLibraryItemStatus === 'function') await setLibraryItemStatus(item, nextStatus);
+    if (activeTabName() === 'library') renderFilteredLibrary();
+  });
   card.querySelectorAll('[data-extra-idx]').forEach((btn) => {
     btn.onclick = () => {
       closeContextMenu();
@@ -3364,6 +3415,17 @@ function renderDetailsScreen(preview, meta) {
     </div>
   `;
 
+  // Seções Ações / Visão geral podem ser desligadas em Ajustes → Layout.
+  if (typeof detailSectionEnabled === 'function') {
+    if (!detailSectionEnabled('actions')) {
+      heroWrap.querySelector('.detail-actions-row')?.style.setProperty('display', 'none');
+    }
+    if (!detailSectionEnabled('overview')) {
+      heroWrap.querySelector('#detail-synopsis')?.style.setProperty('display', 'none');
+      heroWrap.querySelector('#btn-toggle-synopsis')?.style.setProperty('display', 'none');
+    }
+  }
+
   document.getElementById('btn-detail-back').addEventListener('click', () => setTab(previousTab || 'home'));
   document.getElementById('btn-detail-floating-back')?.addEventListener('click', () => setTab(previousTab || 'home'));
   const floatingTitle = document.getElementById('detail-floating-title');
@@ -3483,13 +3545,15 @@ function renderDetailsScreen(preview, meta) {
   });
 
   const bodyWrap = document.getElementById('detail-body-wrapper');
-  let bodyHtml = '';
+  // Cada seção é montada separada e depois ordenada conforme Ajustes → Layout →
+  // Tela de detalhes (igual ao MetaScreenSectionKey/MetaScreenSettings do NuvioMobile).
+  const detailBlocks = {};
   const seasonInfo = new Map((m.tmdbSeasons || []).map(s => [s.number, s]));
   const seasons = [...new Set([...videos.map(v => v.season ?? 1),
     ...(appSettings?.services?.tmdb_episodes ? seasonInfo.keys() : [])])].sort((a,b) => a-b);
   if (seasons.length > 0) {
     const defaultSeason = seasons.find((s) => s > 0) ?? seasons[0];
-    bodyHtml += `
+    detailBlocks.episodes = `
       <div class="detail-episodes-shell">
         <div class="detail-seasons-header">
           <h3 class="detail-section-title detail-seasons-heading">Temporadas</h3>
@@ -3508,20 +3572,21 @@ function renderDetailsScreen(preview, meta) {
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14"/></svg>
             <input type="search" id="detail-ep-search" placeholder="Pesquisar título, sinopse..." />
           </div>
+          <button type="button" class="btn-ghost detail-ep-style-btn" id="btn-detail-ep-style">${(typeof detailEpisodeStyle === 'function' ? detailEpisodeStyle() : 'horizontal') === 'list' ? 'Lista' : 'Cards'}</button>
           <button type="button" class="btn-ghost detail-ep-sort-btn" id="btn-detail-ep-sort">Ordenar</button>
         </div>
         <div class="detail-ep-meta-bar" id="detail-ep-meta-bar">
           <span id="detail-ep-count"></span>
           <span id="detail-ep-order-label">Episódio: do primeiro ao último</span>
         </div>
-        <div class="episodes-grid shelf-row" id="detail-episodes-grid"></div>
+        <div class="episodes-grid shelf-row${(typeof detailEpisodeStyle === 'function' ? detailEpisodeStyle() : 'horizontal') === 'list' ? ' is-list' : ''}" id="detail-episodes-grid"></div>
       </div>
     `;
   }
 
   if (companies.length > 0) {
     const prodTitle = isSeriesLike ? 'Emissoras' : 'Produção';
-    bodyHtml += `
+    detailBlocks.production = `
       <section class="production-section">
         <h3 class="detail-section-title">${prodTitle}</h3>
         <div class="production-chips-row">
@@ -3536,7 +3601,7 @@ function renderDetailsScreen(preview, meta) {
   }
 
   if (cast.length > 0) {
-    bodyHtml += `
+    detailBlocks.cast = `
       <section>
         <h3 class="detail-section-title">Elenco</h3>
         <div class="cast-row shelf-row">
@@ -3573,7 +3638,7 @@ function renderDetailsScreen(preview, meta) {
     });
     const categories = Array.from(trailerGroups.keys());
     defaultTrailerCategory = categories.find((c) => c.toLowerCase() === 'trailer') || categories[0];
-    bodyHtml += `
+    detailBlocks.trailers = `
       <section class="detail-trailers-section">
         <div class="trailer-header-row">
           <h3 class="detail-section-title">Trailers</h3>
@@ -3600,7 +3665,7 @@ function renderDetailsScreen(preview, meta) {
 
   if (infoRows.length > 0) {
     const infoTitle = isSeriesLike ? 'Detalhes da série' : 'Detalhes do filme';
-    bodyHtml += `
+    detailBlocks.details = `
       <section>
         <h3 class="detail-section-title">${infoTitle}</h3>
         <div class="detail-info-table">
@@ -3616,12 +3681,14 @@ function renderDetailsScreen(preview, meta) {
   }
 
   if (!isSeriesLike) {
-    bodyHtml += metadataLandscapeShelf(m.collectionName || 'Coleção', m.tmdbCollection);
+    detailBlocks.collection = metadataLandscapeShelf(m.collectionName || 'Coleção', m.tmdbCollection);
   }
   if (typeof simklUses !== 'function' || !simklUses('similar')) {
-    bodyHtml += metadataLandscapeShelf('Mais como este', m.tmdbSimilar);
+    detailBlocks.similar = metadataLandscapeShelf('Mais como este', m.tmdbSimilar);
   }
-  bodyWrap.innerHTML = bodyHtml;
+  bodyWrap.innerHTML = typeof orderedDetailHtml === 'function'
+    ? orderedDetailHtml(detailBlocks)
+    : Object.values(detailBlocks).join('');
 
   // Alterna Temporadas entre pôsteres e texto (SeasonViewMode do Nuvio Mobile)
   const seasonViewToggle = document.getElementById('btn-season-view-toggle');
@@ -3752,7 +3819,7 @@ function renderDetailsScreen(preview, meta) {
         const epRatingRaw = ep.imdb_rating ?? ep.rating ?? ep.vote_average;
         const epRating = epRatingRaw && Number(epRatingRaw) > 0 ? Number(epRatingRaw).toFixed(1) : '';
         return `
-          <button class="episode-card" data-ep-idx="${idx}">
+          <button class="episode-card${thumb ? '' : ' no-thumb'}" data-ep-idx="${idx}">
             <div class="episode-thumb-wrap">
               ${thumb ? `<img class="${blurred ? 'blurred-img' : ''}" src="${esc(thumb)}" alt="" loading="lazy" decoding="async" draggable="false" />` : ''}
               <span class="episode-ep-tag">T${seasonNum} E${epNum}</span>
@@ -4127,6 +4194,38 @@ function renderStreamsView(ctx, stillSearching) {
     `;
   }).join('');
 
+  // Áudio de outra fonte: vídeo de um provedor + áudio pt-BR de outro (mpv `audio-add`).
+  const audioSourceEl = document.getElementById('streams-audio-source');
+  const audioSelect = document.getElementById('streams-audio-source-select');
+  if (audioSourceEl && audioSelect) {
+    const audioOptions = flatStreams
+      .map((entry) => entry.stream)
+      .filter((stream) => stream.url)
+      .map((stream) => ({
+        url: stream.url,
+        label: ((stream.name || stream.title || 'stream').split('\n')[0] || 'stream').trim(),
+      }));
+    const canDualAudio = audioOptions.length > 1 && !isAndroidWebView();
+    audioSourceEl.classList.toggle('hidden', !canDualAudio);
+    if (canDualAudio) {
+      const chosen = ctx.audioSourceUrl && audioOptions.some((option) => option.url === ctx.audioSourceUrl)
+        ? ctx.audioSourceUrl
+        : '';
+      audioSelect.innerHTML = [
+        '<option value="">Áudio da própria stream</option>',
+        ...audioOptions.map((option) => `<option value="${esc(option.url)}">${esc(option.label)}</option>`),
+      ].join('');
+      audioSelect.value = chosen;
+      ctx.audioSourceUrl = chosen;
+      audioSelect.onchange = () => {
+        ctx.audioSourceUrl = audioSelect.value;
+        showToast(audioSelect.value
+          ? 'O player vai usar o áudio dessa fonte com o vídeo escolhido.'
+          : 'Áudio volta a ser o da stream escolhida.');
+      };
+    }
+  }
+
   const playEntry = (s, g, url, headers, epSubtitle, forceExternal) => {
     if (forceExternal) {
       launchConnectedExternal(url, headers, s, ctx).catch((err) => showToast(String(err)));
@@ -4158,6 +4257,7 @@ function renderStreamsView(ctx, stillSearching) {
       addonId: g.addon_id,
       startSecs: ctx.resumePositionSecs || 0,
       videos: ctx.videos || [],
+      audioUrl: ctx.audioSourceUrl && ctx.audioSourceUrl !== url ? ctx.audioSourceUrl : null,
     });
   };
 
@@ -5538,6 +5638,7 @@ async function handlePlayerUiEvent({ event_type: type, value }) {
     const tid = Math.round(value);
     ctx.selectedAddonIndex = -1;
     ctx.activeAddonSub = null;
+    if (getWebviewVideoEl()) clearWebviewSubtitles();
     if (tid < 0) {
       ctx.activeSubOptionId = '';
       await invoke('player_set_subtitle', { sid: 'no' });
@@ -5560,6 +5661,13 @@ async function handlePlayerUiEvent({ event_type: type, value }) {
     ctx.activeAddonSub = sub;
     ctx.activeSubOptionId = `addon:${sub.id || idx}`;
     ctx.autoSyncedApplied = false;
+    if (getWebviewVideoEl()) {
+      // Android: o WebView não tem faixas embutidas, então desenhamos a legenda
+      // numa camada própria com o estilo escolhido (negrito, tamanho, cores).
+      await loadWebviewSubtitleCues(sub);
+      pushPlayerControls();
+      return;
+    }
     await invoke('player_clear_external_subtitles');
     await invoke('player_add_subtitle_url', { url: sub.url });
     if (appSettings.playback.subtitle_sync && activePlayerCtx === ctx && ctx.activeAddonSub === sub) beginSubtitleSync(ctx, sub);
@@ -5806,6 +5914,8 @@ async function applySubtitleStyleEvent(type, value) {
 
   if (!changed) return false;
   await invoke('player_apply_subtitle_style', { style: st }).catch(() => {});
+  const overlay = document.getElementById('player-subtitle-overlay');
+  if (overlay) applyWebviewSubtitleStyle(overlay, st);
   pushPlayerControls();
   return true;
 }
@@ -5933,6 +6043,10 @@ async function startInAppPlayback(req) {
   await invoke('player_stop').catch(() => {});
   playerActive = true;
   playerCurrentPaused = false;
+  // Começou a assistir um título da biblioteca → seção "Assistindo".
+  if (typeof syncLibraryStatusFromWatch === 'function' && req.contentId) {
+    syncLibraryStatusFromWatch(req.contentId, req.mediaType, { completed: false }).catch(() => {});
+  }
 
   const subStyleCopy = { ...DEFAULT_SUBTITLE_STYLE, ...(appSettings?.subtitle_style || {}) };
   activePlayerCtx = {
@@ -5986,6 +6100,8 @@ async function startInAppPlayback(req) {
   };
 
   showView('view-player');
+  // No celular o player abre em modo estendido, como no NuvioMobile.
+  lockPlayerLandscape();
   reportPartyPlayerStatus('loading', partyMediaKey());
   const playerShell = document.getElementById('player-shell');
   playerShell.classList.remove('overlay-active', 'fallback-active');
@@ -6049,6 +6165,14 @@ async function startInAppPlayback(req) {
     } else if (wasWatching) {
       activePlayerCtx.discordWatchedMs += Math.min(2000, Math.max(0, nowMs - activePlayerCtx.discordTickAt));
       activePlayerCtx.discordTickAt = 0;
+    }
+    if (st.ended && !previousEnded && typeof syncLibraryStatusFromWatch === 'function') {
+      const ctx = activePlayerCtx;
+      // Filme terminado → Concluído. Em série, o título só conclui quando você
+      // marca como assistido (senão cada episódio viraria "concluído").
+      if (ctx.mediaType === 'movie' && ctx.contentId) {
+        syncLibraryStatusFromWatch(ctx.contentId, 'movie', { completed: true }).catch(() => {});
+      }
     }
     if (wasWatching !== isWatching || wasPaused !== st.paused || previousActive !== st.active || previousEnded !== st.ended) syncDiscord();
     updateFallbackPlayerUi(st);
@@ -6146,9 +6270,258 @@ async function startInAppPlayback(req) {
         h: b.h,
         startSecs: req.startSecs || null,
         initialControlsJson: initialObj ? JSON.stringify(initialObj) : null,
+        audioUrl: req.audioUrl || null,
       });
+      if (mode === 'embedded:overlay') {
+        playerShell.classList.remove('fallback-active');
+        playerShell.classList.add('overlay-active');
+        invoke('player_set_bounds', getPlayerStageBounds());
+        pushPlayerControls();
+      } else if (mode === 'webview:html5') {
+        if (activePlayerCtx) activePlayerCtx.mode = 'webview:html5';
+        playerShell.classList.add('fallback-active');
+        mountWebviewHtml5Player(req);
+      } else if (mode.startsWith('external:')) {
+        playerShell.classList.add('fallback-active');
+        document.getElementById('player-stage-status').textContent = `Aberto no player externo (${mode})`;
+      } else {
+        playerShell.classList.add('fallback-active');
+        document.getElementById('player-stage-status').textContent = '';
+      }
+      resolveSkipForActivePlayer();
+      fetchAddonSubtitlesForPlayer();
+    } catch (e) {
+      playerShell.classList.add('fallback-active');
+      document.getElementById('player-stage-status').textContent = String(e);
+    }
+  });
+}
+
 function getWebviewVideoEl() {
   return document.getElementById('webview-html5-video');
+}
+
+// --- ANDROID: ORIENTAÇÃO, LEGENDAS ESTILIZADAS, AJUSTES E MINI PLAYER ---
+// No Android o player é o <video> do WebView (libmpv não existe lá). Tudo aqui
+// funciona no WebView e degrada em silêncio onde a API não existe.
+
+function isAndroidWebView() {
+  return /Android/i.test(navigator.userAgent || '');
+}
+
+function lockPlayerLandscape() {
+  if (!isMobileLayout() && !isAndroidWebView()) return;
+  try {
+    const pending = screen.orientation?.lock?.('landscape');
+    if (pending?.catch) pending.catch(() => {});
+  } catch {
+    // WebView sem Screen Orientation API: o manifest (fullSensor) resolve na rotação manual.
+  }
+}
+
+function unlockPlayerOrientation() {
+  try {
+    screen.orientation?.unlock?.();
+  } catch {}
+}
+
+async function rotatePlayerToLandscape() {
+  let locked = false;
+  try {
+    await screen.orientation?.lock?.('landscape');
+    locked = true;
+  } catch {}
+  if (!locked && document.documentElement.requestFullscreen) {
+    try {
+      await document.documentElement.requestFullscreen();
+      await screen.orientation?.lock?.('landscape');
+      locked = true;
+    } catch {}
+  }
+  notifyPlayerToast(locked ? 'Tela girada para o modo estendido.' : 'Vire o celular: o player acompanha a rotação.');
+}
+
+function argbToCss(value, fallback) {
+  const hex = String(value || '').replace('#', '').trim();
+  if (hex.length === 8) {
+    const a = parseInt(hex.slice(0, 2), 16);
+    const r = parseInt(hex.slice(2, 4), 16);
+    const g = parseInt(hex.slice(4, 6), 16);
+    const b = parseInt(hex.slice(6, 8), 16);
+    if ([a, r, g, b].every((n) => Number.isFinite(n))) {
+      return `rgba(${r}, ${g}, ${b}, ${Math.round((a / 255) * 1000) / 1000})`;
+    }
+    return fallback;
+  }
+  if (hex.length === 6) return `#${hex}`;
+  return fallback;
+}
+
+function webviewSubtitleStyle(st) {
+  const size = Math.max(10, Math.min(42, Number(st?.fontSizeSp) || 20)) * (miniPlayerActive ? 0.55 : 1);
+  const outline = argbToCss(st?.outlineColor, '#000000');
+  const shadows = [];
+  if (st?.outlineEnabled !== false) {
+    shadows.push(`-2px 0 0 ${outline}`, `2px 0 0 ${outline}`, `0 -2px 0 ${outline}`, `0 2px 0 ${outline}`);
+  }
+  if (st?.shadowEnabled !== false) {
+    const opacity = Math.max(0, Math.min(100, Number(st?.shadowOpacity ?? 75))) / 100;
+    shadows.push(`0 ${Math.max(1, Number(st?.shadowSize) || 2)}px ${Math.max(2, (Number(st?.shadowSize) || 2) * 3)}px rgba(0, 0, 0, ${opacity})`);
+  }
+  return {
+    fontSize: `${size}px`,
+    fontWeight: st?.bold ? '800' : '500',
+    color: argbToCss(st?.textColor, '#FFFFFF'),
+    background: argbToCss(st?.backgroundColor, 'rgba(0, 0, 0, 0)'),
+    textShadow: shadows.join(', ') || 'none',
+    bottom: `${Math.max(0, Math.min(120, Number(st?.bottomOffset) || 24)) + 22}px`,
+  };
+}
+
+function applyWebviewSubtitleStyle(el, st) {
+  if (!el) return;
+  const css = webviewSubtitleStyle(st);
+  el.style.fontSize = css.fontSize;
+  el.style.fontWeight = css.fontWeight;
+  el.style.color = css.color;
+  el.style.background = css.background;
+  el.style.textShadow = css.textShadow;
+  el.style.bottom = css.bottom;
+}
+
+let webviewSubCues = [];
+let webviewSubToken = 0;
+
+function clearWebviewSubtitles() {
+  webviewSubToken += 1;
+  webviewSubCues = [];
+  const el = document.getElementById('player-subtitle-overlay');
+  if (el) {
+    el.textContent = '';
+    el.classList.remove('is-visible');
+  }
+}
+
+async function loadWebviewSubtitleCues(sub) {
+  clearWebviewSubtitles();
+  if (!sub?.url) return;
+  const token = webviewSubToken;
+  try {
+    const cues = await invoke('player_load_subtitle_cues', { url: sub.url });
+    if (token !== webviewSubToken) return;
+    webviewSubCues = (Array.isArray(cues) ? cues : [])
+      .map((cue) => ({
+        timeMs: Number(cue.time_ms ?? cue.timeMs) || 0,
+        text: String(cue.text || '').replace(/\{\\[^}]*\}/g, '').trim(),
+      }))
+      .filter((cue) => cue.text)
+      .sort((a, b) => a.timeMs - b.timeMs);
+    if (!webviewSubCues.length) {
+      notifyPlayerToast('Essa legenda não tem falas reconhecidas. Tente outra.');
+    } else {
+      notifyPlayerToast(`Legenda: ${sub.lang || sub.addon_name || 'selecionada'}`);
+    }
+  } catch (error) {
+    notifyPlayerToast(`Falha ao carregar legenda: ${error}`);
+  }
+}
+
+function renderWebviewSubtitles(currentTime) {
+  const el = document.getElementById('player-subtitle-overlay');
+  if (!el) return;
+  const ctx = activePlayerCtx;
+  if (!ctx || miniPlayerActive) {
+    if (el.classList.contains('is-visible')) {
+      el.textContent = '';
+      el.classList.remove('is-visible');
+    }
+    return;
+  }
+  applyWebviewSubtitleStyle(el, ctx.subtitleStyle);
+  if (!webviewSubCues.length) {
+    if (el.textContent) el.textContent = '';
+    el.classList.remove('is-visible');
+    return;
+  }
+  const delay = (Number(ctx.subtitleDelayMs) || 0) / 1000;
+  const t = (Number(currentTime) || 0) - delay;
+  let idx = -1;
+  for (let i = 0; i < webviewSubCues.length; i += 1) {
+    if (webviewSubCues[i].timeMs / 1000 <= t) idx = i;
+    else break;
+  }
+  const cue = idx >= 0 ? webviewSubCues[idx] : null;
+  const next = idx >= 0 ? webviewSubCues[idx + 1] : null;
+  const withinCue = cue && (!next || t < next.timeMs / 1000) && (t - cue.timeMs / 1000) < 10;
+  const text = withinCue ? cue.text : '';
+  if (el.textContent !== text) el.textContent = text;
+  el.classList.toggle('is-visible', Boolean(text));
+}
+
+let miniPlayerActive = false;
+
+function enterMiniPlayer() {
+  if (!playerActive || miniPlayerActive) return;
+  const viewPlayer = document.getElementById('view-player');
+  const viewApp = document.getElementById('view-app');
+  if (!viewPlayer || !viewApp) return;
+  miniPlayerActive = true;
+  document.body.classList.add('mini-player-active');
+  viewApp.classList.add('active');
+  viewPlayer.classList.add('active', 'mini-player');
+  document.getElementById('player-shell')?.classList.add('mobile-controls-hidden');
+  const video = getWebviewVideoEl();
+  if (video) video.play?.().catch(() => {});
+  notifyPlayerToast('Mini player ativo. Use ⤢ para voltar ao player.');
+}
+
+function exitMiniPlayer(stop = false) {
+  if (!miniPlayerActive) return;
+  miniPlayerActive = false;
+  document.body.classList.remove('mini-player-active');
+  const viewPlayer = document.getElementById('view-player');
+  viewPlayer?.classList.remove('mini-player');
+  if (stop) {
+    closeEmbeddedPlayer();
+    return;
+  }
+  document.getElementById('view-app')?.classList.remove('active');
+  viewPlayer?.classList.add('active');
+  setMobilePlayerControlsVisible(true);
+}
+
+let playerSettingsOpen = false;
+
+function syncPlayerSettingsSheet() {
+  const ctx = activePlayerCtx;
+  const st = ctx?.subtitleStyle || { ...DEFAULT_SUBTITLE_STYLE, ...(appSettings?.subtitle_style || {}) };
+  const bold = document.getElementById('player-sub-bold');
+  if (bold) bold.checked = Boolean(st.bold);
+  const size = document.getElementById('player-sub-size');
+  if (size) size.textContent = String(Math.round(Number(st.fontSizeSp) || 20));
+}
+
+function openPlayerSettings(open) {
+  const sheet = document.getElementById('player-settings-sheet');
+  if (!sheet) return;
+  playerSettingsOpen = Boolean(open);
+  sheet.hidden = !playerSettingsOpen;
+  if (playerSettingsOpen) syncPlayerSettingsSheet();
+}
+
+function setPlayerSubtitleStyle(patch) {
+  const ctx = activePlayerCtx;
+  if (!ctx) return;
+  ctx.subtitleStyle = { ...DEFAULT_SUBTITLE_STYLE, ...(ctx.subtitleStyle || {}), ...patch };
+  const el = document.getElementById('player-subtitle-overlay');
+  if (el) applyWebviewSubtitleStyle(el, ctx.subtitleStyle);
+  invoke('player_apply_subtitle_style', { style: ctx.subtitleStyle }).catch(() => {});
+  appSettings = appSettings || {};
+  appSettings.subtitle_style = { ...(appSettings.subtitle_style || {}), ...patch };
+  const saved = persistSettingsPatch({ subtitle_style: appSettings.subtitle_style });
+  if (saved?.catch) saved.catch(() => {});
+  syncPlayerSettingsSheet();
+  pushPlayerControls();
 }
 
 function teardownWebviewVideo() {
@@ -6193,6 +6566,7 @@ function mountWebviewHtml5Player(req) {
     };
     activePlayerCtx.latestState = st;
     updateFallbackPlayerUi(st);
+    renderWebviewSubtitles(video.currentTime);
     syncActivePlayerWatchProgress(false);
   };
 
@@ -6232,31 +6606,6 @@ function mountWebviewHtml5Player(req) {
   stage.prepend(video);
   setMobilePlayerControlsVisible(true);
   video.play().catch(() => {});
-}
-
-      if (mode === 'embedded:overlay') {
-        playerShell.classList.remove('fallback-active');
-        playerShell.classList.add('overlay-active');
-        invoke('player_set_bounds', getPlayerStageBounds());
-        pushPlayerControls();
-      } else if (mode === 'webview:html5') {
-        if (activePlayerCtx) activePlayerCtx.mode = 'webview:html5';
-        playerShell.classList.add('fallback-active');
-        mountWebviewHtml5Player(req);
-      } else if (mode.startsWith('external:')) {
-        playerShell.classList.add('fallback-active');
-        document.getElementById('player-stage-status').textContent = `Aberto no player externo (${mode})`;
-      } else {
-        playerShell.classList.add('fallback-active');
-        document.getElementById('player-stage-status').textContent = '';
-      }
-      resolveSkipForActivePlayer();
-      fetchAddonSubtitlesForPlayer();
-    } catch (e) {
-      playerShell.classList.add('fallback-active');
-      document.getElementById('player-stage-status').textContent = String(e);
-    }
-  });
 }
 
 function updateFallbackPlayerUi(st) {
@@ -6311,6 +6660,14 @@ async function closeEmbeddedPlayer() {
   const wasFullscreen = Boolean(ctx?.isFullscreen);
 
   try {
+    if (miniPlayerActive) {
+      miniPlayerActive = false;
+      document.body.classList.remove('mini-player-active');
+      document.getElementById('view-player')?.classList.remove('mini-player');
+    }
+    openPlayerSettings(false);
+    clearWebviewSubtitles();
+    unlockPlayerOrientation();
     if (mobilePlayerHideTimer) {
       clearTimeout(mobilePlayerHideTimer);
       mobilePlayerHideTimer = null;
@@ -6520,8 +6877,39 @@ document.getElementById('player-sub-select').addEventListener('change', (e) => {
     value: Number(addon ? option.slice(6) : option) }).catch(error => notifyPlayerToast(String(error)));
 });
 document.getElementById('btn-player-fullscreen').addEventListener('click', () => {
-  invoke('window_toggle_fullscreen');
+  if (isAndroidWebView() || isMobileLayout()) {
+    rotatePlayerToLandscape();
+    return;
+  }
+  invoke('window_toggle_fullscreen').catch(() => {});
 });
+
+document.getElementById('btn-player-settings')?.addEventListener('click', () => {
+  openPlayerSettings(!playerSettingsOpen);
+});
+document.getElementById('btn-player-settings-close')?.addEventListener('click', () => openPlayerSettings(false));
+document.getElementById('player-settings-sheet')?.addEventListener('click', (event) => {
+  if (event.target?.id === 'player-settings-sheet') openPlayerSettings(false);
+});
+document.getElementById('player-sub-bold')?.addEventListener('change', (event) => {
+  setPlayerSubtitleStyle({ bold: Boolean(event.target.checked) });
+});
+document.getElementById('btn-player-sub-smaller')?.addEventListener('click', () => {
+  const cur = Number(activePlayerCtx?.subtitleStyle?.fontSizeSp) || 20;
+  setPlayerSubtitleStyle({ fontSizeSp: Math.max(10, cur - 2) });
+});
+document.getElementById('btn-player-sub-bigger')?.addEventListener('click', () => {
+  const cur = Number(activePlayerCtx?.subtitleStyle?.fontSizeSp) || 20;
+  setPlayerSubtitleStyle({ fontSizeSp: Math.min(42, cur + 2) });
+});
+document.getElementById('btn-player-rotate')?.addEventListener('click', () => rotatePlayerToLandscape());
+document.getElementById('btn-player-pip')?.addEventListener('click', () => enterMiniPlayer());
+document.getElementById('btn-player-pip-sheet')?.addEventListener('click', () => {
+  openPlayerSettings(false);
+  enterMiniPlayer();
+});
+document.getElementById('btn-mini-expand')?.addEventListener('click', () => exitMiniPlayer());
+document.getElementById('btn-mini-close')?.addEventListener('click', () => exitMiniPlayer(true));
 
 // --- SEARCH & DISCOVER (100% Addons + Recent Searches + Dropdowns) ---
 let searchSeq = 0;
@@ -8290,6 +8678,18 @@ function renderFilteredLibrary() {
     return;
   }
 
+  const containerClass = libraryListMode ? 'poster-grid' : 'shelf-row';
+  const previewLimit = mobile && !libraryListMode ? 18 : Infinity;
+  grid.className = 'library-shelves';
+
+  // Biblioteca nativa (e Simkl): seções por status, como no NuvioMobile.
+  if (source !== 'mdblist' && typeof renderLibraryStatusSections === 'function') {
+    grid.innerHTML = renderLibraryStatusSections(items, { containerClass, previewLimit, sortF });
+    if (!libraryListMode) wireHorizontalShelfDrag(grid);
+    wirePosterInteractions(grid);
+    return;
+  }
+
   const buckets = [
     { key: 'movie', title: 'Filmes', list: [] },
     { key: 'series', title: 'Séries', list: [] },
@@ -8301,10 +8701,6 @@ function renderFilteredLibrary() {
     else if (t === 'series' || t === 'tv' || t === 'show') buckets[1].list.push(it);
     else buckets[2].list.push(it);
   }
-
-  const containerClass = libraryListMode ? 'poster-grid' : 'shelf-row';
-  const previewLimit = mobile && !libraryListMode ? 18 : Infinity;
-  grid.className = 'library-shelves';
   grid.innerHTML = buckets
     .filter((b) => b.list.length > 0)
     .map((b) => {
@@ -8403,6 +8799,7 @@ document.getElementById('btn-sign-out').addEventListener('click', async () => {
 
 function applySettingsToUi(s, patch = null) {
   appSettings = s;
+  if (typeof renderDetailLayoutSettings === 'function') renderDetailLayoutSettings();
   if (!patch || patch.connected || patch.seekr) applyConnectedPreferences(s);
   if (patch?.services) applyServiceForm(s);
   const libSrcSelect = document.getElementById('library-source-select');
@@ -8482,8 +8879,16 @@ function applyPlaybackForm(s) {
   document.getElementById('set-next-ep').checked = s.next_episode_enabled !== false;
   document.getElementById('set-hold-speed').checked = s.hold_to_speed_enabled !== false;
   document.getElementById('set-hold-speed-val').value = String(s.hold_to_speed_value || 2);
-  document.getElementById('set-pref-audio').value = s.preferred_audio_lang || 'por';
-  document.getElementById('set-pref-sub').value = s.preferred_sub_lang || 'pt-br';
+  setLangSelect('set-pref-audio', s.preferred_audio_lang || '');
+  setLangSelect('set-pref-sub', s.preferred_sub_lang || '');
+  setLangSelect('set-secondary-audio', s.secondary_preferred_audio_lang || '');
+  setLangSelect('set-secondary-sub', s.secondary_preferred_sub_lang || '');
+  const autoSubEl = document.getElementById('set-auto-sub');
+  if (autoSubEl) autoSubEl.checked = s.auto_subtitle_select !== false;
+  const subSdhEl = document.getElementById('set-sub-sdh');
+  if (subSdhEl) subSdhEl.checked = Boolean(s.subtitle_strip_sdh);
+  const nightModeEl = document.getElementById('set-night-mode');
+  if (nightModeEl) nightModeEl.value = s.night_mode || '';
   document.getElementById('set-mpv-path').value = s.mpv_path || '';
   document.querySelectorAll('[data-playback]').forEach(el => {
     const value = s.playback[el.dataset.playback];
@@ -8588,8 +8993,14 @@ document.getElementById('btn-save-settings').addEventListener('click', async () 
     next_episode_enabled: document.getElementById('set-next-ep').checked,
     hold_to_speed_enabled: document.getElementById('set-hold-speed').checked,
     hold_to_speed_value: Number(document.getElementById('set-hold-speed-val').value) || 2.0,
-    preferred_audio_lang: document.getElementById('set-pref-audio').value.trim(),
-    preferred_sub_lang: document.getElementById('set-pref-sub').value.trim(),
+    preferred_audio_lang: langValueForBackend(document.getElementById('set-pref-audio').value),
+    preferred_sub_lang: langValueForBackend(document.getElementById('set-pref-sub').value),
+    secondary_preferred_audio_lang: langValueForBackend(document.getElementById('set-secondary-audio').value),
+    secondary_preferred_sub_lang: langValueForBackend(document.getElementById('set-secondary-sub').value),
+    auto_subtitle_select: document.getElementById('set-auto-sub').checked
+      && document.getElementById('set-pref-sub').value !== 'none',
+    subtitle_strip_sdh: document.getElementById('set-sub-sdh').checked,
+    night_mode: document.getElementById('set-night-mode').value,
     playback: Object.fromEntries(Array.from(document.querySelectorAll('[data-playback]'), el =>
       [el.dataset.playback, el.type === 'checkbox' ? el.checked : el.value])),
     mpv_path: document.getElementById('set-mpv-path').value.trim(),
@@ -8611,6 +9022,28 @@ document.getElementById('btn-save-settings').addEventListener('click', async () 
   document.getElementById('settings-status').textContent = 'Salvo!';
   showToast('Ajustes de reprodução salvos.');
 });
+
+// Preenche um select de idioma aceitando valores antigos que não estão na lista.
+function setLangSelect(id, value) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const val = String(value || '');
+  if (val && !Array.from(el.options).some((option) => option.value === val)) {
+    const option = document.createElement('option');
+    option.value = val;
+    option.textContent = val;
+    el.appendChild(option);
+  }
+  el.value = val;
+}
+
+// Opções sentinela do mobile não são códigos de idioma: traduz antes de salvar.
+function langValueForBackend(value) {
+  const raw = String(value || '').trim();
+  if (raw === 'device') return (navigator.language || 'pt-BR').toLowerCase();
+  if (raw === 'original' || raw === 'forced' || raw === 'none') return '';
+  return raw;
+}
 
 function readServicesFromForm() {
   const services = { ...(appSettings?.services || {}) };
@@ -9151,11 +9584,19 @@ document.getElementById('btn-run-plugin')?.addEventListener('click', async () =>
 });
 
 async function refreshDiagnostics() {
-  const box = document.getElementById('diag-box');
-  if (!box) return;
-  const d = await invoke('get_diagnostics');
-  box.textContent =
-    `OS: ${d.os} (${d.arch})\nConfig: ${d.config_dir}\nCache: ${d.cache_dir}\nSQLite: ${d.sqlite_ok} | Redb: ${d.redb_ok}\nmpv: ${d.mpv_available}\nEngine (${d.engine_library_name}): found=${d.engine_found} api=${d.engine_api_version ?? '-'} libtorrent=${d.engine_backend_version ?? '-'}`;
+  const versionEl = document.getElementById('set-app-version');
+  try {
+    const d = await invoke('get_diagnostics');
+    if (versionEl) versionEl.textContent = d?.version ? `v${d.version}` : '—';
+    const box = document.getElementById('diag-box');
+    if (box) {
+      box.textContent =
+        `Versão: ${d.version ? `v${d.version}` : '-'}\nOS: ${d.os} (${d.arch})\nConfig: ${d.config_dir}\nCache: ${d.cache_dir}\nSQLite: ${d.sqlite_ok} | Redb: ${d.redb_ok}\nmpv: ${d.mpv_available}\nEngine (${d.engine_library_name}): found=${d.engine_found} api=${d.engine_api_version ?? '-'} libtorrent=${d.engine_backend_version ?? '-'}`;
+    }
+  } catch (error) {
+    if (versionEl && versionEl.textContent === '—') versionEl.textContent = '—';
+    console.warn('diagnóstico indisponível', error);
+  }
 }
 
 // --- NUVIO CUSTOM CHIP DROPDOWNS ---

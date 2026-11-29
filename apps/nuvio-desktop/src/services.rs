@@ -1648,6 +1648,163 @@ pub async fn resolve_people_photos(
     Ok(out)
 }
 
+/// Normaliza um item do TMDB para o formato dos cards do app.
+fn tmdb_folder_item(value: &Value, kind: &str) -> Option<Value> {
+    let null = Value::Null;
+    let id = value.get("id").and_then(|v| v.as_u64())?;
+    let media_type = value
+        .get("media_type")
+        .and_then(|v| v.as_str())
+        .unwrap_or(kind);
+    let is_tv = matches!(media_type, "tv" | "series");
+    let name = value
+        .get("title")
+        .and_then(|v| v.as_str())
+        .or_else(|| value.get("name").and_then(|v| v.as_str()))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if name.is_empty() {
+        return None;
+    }
+    let date = value
+        .get("release_date")
+        .and_then(|v| v.as_str())
+        .or_else(|| value.get("first_air_date").and_then(|v| v.as_str()))
+        .unwrap_or("");
+    let poster_path = value.get("poster_path").unwrap_or(&null);
+    let backdrop_path = value.get("backdrop_path").unwrap_or(&null);
+    Some(json!({
+        "id": format!("tmdb:{id}"),
+        "tmdbId": id,
+        "type": if is_tv { "series" } else { "movie" },
+        "name": name,
+        "description": value.get("overview").cloned().unwrap_or(null.clone()),
+        "poster": image(poster_path, "w342").or_else(|| image(backdrop_path, "w780")),
+        "banner": image(backdrop_path, "w1280"),
+        "release_info": date.get(0..4).unwrap_or(""),
+        "imdb_rating": value.get("vote_average").cloned().unwrap_or(null),
+    }))
+}
+
+/// Itens de uma pasta de coleção com fonte TMDB (TmdbCollectionSourceType do NuvioMobile):
+/// lista, coleção, produtora, emissora, pessoa, diretor e discover.
+#[tauri::command]
+pub async fn tmdb_folder_items(
+    state: tauri::State<'_, crate::AppState>,
+    source: Value,
+    skip: Option<u32>,
+) -> Result<Vec<Value>, String> {
+    let settings = crate::load_settings_inner(&state.kv);
+    if settings.tmdb_api_key.trim().is_empty() {
+        return Err("O TMDB está sem chave de API (Ajustes → Integrações).".into());
+    }
+    let client = TmdbClient::new(settings.tmdb_api_key, settings.services.tmdb_language)
+        .map_err(|_| "Falha ao configurar o TMDB".to_string())?;
+
+    let text = |keys: &[&str]| {
+        keys.iter().find_map(|key| {
+            source
+                .get(*key)
+                .and_then(|v| v.as_str())
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        })
+    };
+    let source_type = text(&["tmdbSourceType", "tmdb_source_type"])
+        .unwrap_or_else(|| "DISCOVER".to_string())
+        .to_uppercase();
+    let media_type = text(&["mediaType", "media_type"]).unwrap_or_else(|| "movie".to_string());
+    let is_tv = matches!(media_type.as_str(), "tv" | "series");
+    let kind = if is_tv { "tv" } else { "movie" };
+    let tmdb_id = source
+        .get("tmdbId")
+        .or_else(|| source.get("tmdb_id"))
+        .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())));
+    let sort_by = text(&["sortBy", "sort_by"]).unwrap_or_else(|| "popularity.desc".to_string());
+    let skip = skip.unwrap_or(0);
+    let page = (skip / 20) + 1;
+
+    let data = match source_type.as_str() {
+        "COLLECTION" => {
+            let id = tmdb_id.ok_or("Fonte de coleção TMDB sem id.")?;
+            let collection = client
+                .get(&format!("collection/{id}"), &[])
+                .await
+                .map_err(|error| error.to_string())?;
+            return Ok(collection
+                .get("parts")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|item| tmdb_folder_item(item, "movie"))
+                .collect());
+        }
+        "LIST" => {
+            let id = tmdb_id.ok_or("Lista TMDB sem id.")?;
+            client
+                .get(&format!("list/{id}"), &[])
+                .await
+                .map_err(|error| error.to_string())?
+        }
+        "PERSON" | "DIRECTOR" | "COMPANY" | "NETWORK" => {
+            let id = tmdb_id.ok_or("Fonte TMDB sem id.")?;
+            let (param, discover_kind) = match source_type.as_str() {
+                "PERSON" => ("with_cast", kind),
+                "DIRECTOR" => ("with_crew", kind),
+                "COMPANY" => ("with_companies", "movie"),
+                _ => ("with_networks", "tv"),
+            };
+            client
+                .get(
+                    &format!("discover/{discover_kind}"),
+                    &[
+                        (param, id.to_string()),
+                        ("sort_by", sort_by),
+                        ("page", page.to_string()),
+                        ("include_adult", "false".to_string()),
+                    ],
+                )
+                .await
+                .map_err(|error| error.to_string())?
+        }
+        _ => {
+            let mut params: Vec<(&str, String)> = vec![
+                ("sort_by", sort_by),
+                ("page", page.to_string()),
+                ("include_adult", "false".to_string()),
+            ];
+            if let Some(genres) = text(&["withGenres", "with_genres", "genres"]) {
+                params.push(("with_genres", genres));
+            }
+            if let Some(year) = text(&["year"]) {
+                params.push(("year", year));
+            }
+            if let Some(from) = text(&["yearFrom", "year_from"]) {
+                params.push((if is_tv { "first_air_date.gte" } else { "primary_release_date.gte" }, format!("{from}-01-01")));
+            }
+            if let Some(to) = text(&["yearTo", "year_to"]) {
+                params.push((if is_tv { "first_air_date.lte" } else { "primary_release_date.lte" }, format!("{to}-12-31")));
+            }
+            client
+                .get(&format!("discover/{kind}"), &params)
+                .await
+                .map_err(|error| error.to_string())?
+        }
+    };
+
+    let rows = data
+        .get("items")
+        .or_else(|| data.get("results"))
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    Ok(rows
+        .iter()
+        .filter_map(|item| tmdb_folder_item(item, kind))
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

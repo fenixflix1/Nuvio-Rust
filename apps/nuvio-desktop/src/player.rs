@@ -917,6 +917,7 @@ impl EmbeddedPlayer {
         controls_url: String,
         initial_controls_json: Option<String>,
         options: &crate::video_options::VideoOptions,
+        audio_url: Option<&str>,
     ) -> Result<bool, String> {
         self.stop();
 
@@ -956,6 +957,11 @@ impl EmbeddedPlayer {
 
         let handle = create_and_init_mpv(&api, &wid, headers.as_ref(), start_secs, options)?;
         mpv_cmd(&api, handle, &["loadfile", url, "replace"])?;
+        // Áudio de outra fonte (vídeo 4K de um provedor + áudio pt-BR de outro):
+        // o mpv toca a trilha do segundo arquivo/stream junto do vídeo.
+        if let Some(audio) = audio_url.map(str::trim).filter(|value| !value.is_empty()) {
+            mpv_cmd(&api, handle, &["audio-add", audio, "select"])?;
+        }
 
         let stop_flag = Arc::new(AtomicBool::new(false));
         let first_frame_shown = Arc::new(AtomicBool::new(false));

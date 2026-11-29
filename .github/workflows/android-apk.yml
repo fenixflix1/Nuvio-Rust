@@ -104,15 +104,46 @@ jobs:
               if n == 0:
                   raise SystemExit("Tag <application> não encontrada para usesCleartextTraffic")
 
-          if "screenOrientation" not in text:
+          # O player precisa girar de verdade. fullSensor deixa a tela acompanhar
+          # a rotação do celular (antes ficava travado em portrait e o vídeo nunca
+          # ficava estendido). configChanges evita recriar a Activity ao girar ou
+          # entrar em PiP — sem isso o WebView e o vídeo morrem na rotação.
+          if "screenOrientation" in text:
+              text = re.sub(
+                  r'android:screenOrientation="[^"]*"',
+                  'android:screenOrientation="fullSensor"',
+                  text,
+                  count=1,
+              )
+          else:
               text, n = re.subn(
                   r"<activity\b",
-                  '<activity\n            android:screenOrientation="portrait"',
+                  '<activity\n            android:screenOrientation="fullSensor"',
                   text,
                   count=1,
               )
               if n == 0:
                   raise SystemExit("Tag <activity> não encontrada para screenOrientation")
+
+          if "configChanges" not in text:
+              text, n = re.subn(
+                  r"<activity\b",
+                  '<activity\n            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density|keyboard|navigation"',
+                  text,
+                  count=1,
+              )
+              if n == 0:
+                  raise SystemExit("Tag <activity> não encontrada para configChanges")
+
+          if "supportsPictureInPicture" not in text:
+              text, n = re.subn(
+                  r"<activity\b",
+                  '<activity\n            android:supportsPictureInPicture="true"\n            android:resizeableActivity="true"',
+                  text,
+                  count=1,
+              )
+              if n == 0:
+                  raise SystemExit("Tag <activity> não encontrada para supportsPictureInPicture")
 
           if "nuvio.fileprovider" not in text:
               provider = (
@@ -138,6 +169,9 @@ jobs:
           grep -q "REQUEST_INSTALL_PACKAGES" "$MANIFEST"
           grep -q "nuvio.fileprovider" "$MANIFEST"
           grep -q "screenOrientation" "$MANIFEST"
+          grep -q 'screenOrientation="fullSensor"' "$MANIFEST"
+          grep -q "supportsPictureInPicture" "$MANIFEST"
+          grep -q "configChanges" "$MANIFEST"
           test -s "$PATHS_XML"
 
       - name: Build Universal Android APK
