@@ -94,6 +94,57 @@ WebView).
 
 ---
 
+### 1.8 Girar a tela de verdade + layout em paisagem (Android)
+
+O botão **Girar** não funcionava de fato por dois motivos independentes:
+
+1. **`screen.orientation.lock()` não existe no WebView do Android.** Nada acontecia ao tocar em Girar.
+   Solução: comando novo `player_set_orientation` que chama `Activity.setRequestedOrientation`
+   via JNI (`jni` + `ndk-context`, já eram dependências), sempre na thread principal:
+   `landscape` → `SCREEN_ORIENTATION_SENSOR_LANDSCAPE` (6), `portrait` → 7, `auto` → 4 (sensor).
+   O JS usa esse comando primeiro e só cai no `requestFullscreen` se ele responder `false`
+   (desktop). Ao fechar o player volta para `auto`.
+2. **O layout do celular só valia até 720 px de largura.** Com o aparelho deitado (ex.: 850×390 CSS px)
+   o player caía no layout de desktop: barra superior de 56 px, barra inferior de 88 px, selects grandes
+   — a tela ficava espremida/cortada. Agora o bloco mobile também casa com
+   `(hover: none) and (pointer: coarse)`, ou seja, celular/tablet em **qualquer orientação**, e há um
+   bloco específico de paisagem: barras em gradiente sobre o vídeo, botões de 44/58 px, selects
+   compactos e `object-fit: contain` no vídeo.
+
+### 1.9 PiP de verdade (janela do Android, fora do app)
+
+O botão de PiP só ativava o **mini player dentro do app** (`miniPlayerActive`), que continua dentro do Nuvio.
+Agora, no Android, o botão chama `player_enter_pip`, que entra no **Picture-in-Picture do sistema** via JNI:
+
+- API 26+: monta `PictureInPictureParams` com proporção **16:9** (`android.util.Rational`) e chama
+  `enterPictureInPictureMode(params)`.
+- API 24/25 (ou se o builder falhar): cai no método antigo sem parâmetros.
+- Tudo na thread principal; exceções JNI são limpas para não travar a próxima chamada.
+- Manifest: `supportsPictureInPicture` + `resizeableActivity` (já vinham do 0.1.0).
+
+Quando o WebView encolhe para a janela do PiP, o JS adiciona `.pip-mode` no `player-shell`: barras,
+botões centrais, painel ⚙ e legendas somem e o vídeo ocupa a janela inteira (`object-fit: contain`).
+No desktop o comando responde `false` e o mini player interno continua sendo usado.
+
+## 2.7 Página de streams no celular (layout do print do NuvioMobile)
+
+A tela de streams do celular segue agora o desenho do NuvioMobile:
+
+- **Full screen**: com `body.streams-screen-open` (já existia) a barra de navegação inferior
+  (`#desktop-sidebar`) some no celular — a tela tem só o botão voltar, como no app original.
+- **Hero**: arte do episódio nos 40% do topo com `opacity: 0.94` e degradê para o preto; por cima
+  entram o kicker (`T1 E1`), o título do episódio (34 px) e o nome da série. Sem arte, fundo preto.
+- **Retomar**: pílula com o tempo no formato do mobile (`0:13`, sem zero à esquerda).
+- **Filtros**: botão de atualizar + pílulas por addon, com a ativa branca e texto preto.
+- **Grupos**: cabeçalho do addon em 17 px com “Buscando…” à direita; o aviso global “Buscando nos
+  addons…” some no celular e as linhas de scraper duplicadas são filtradas (mesmo nome do addon).
+- **Cards**: fundo levemente elevado, raio 18, título 20 px e cada linha da descrição do addon em
+  14,5 px (é o que traz `1418`, `T01 EP01`, emojis de torrent etc.); o chip `TAMANHO …` fica no rodapé
+  do card. A linha de provider dentro do card saiu — o addon já é o cabeçalho do grupo.
+- Scrollbar do painel escondido (no Android já não aparece, mas em tablet/WebView aparecia).
+
+A barra “Áudio de outra fonte” (recurso de desktop) também fica oculta em largura de celular.
+
 ## 2. Arquivos alterados
 
 | Arquivo | O que mudou |
@@ -105,6 +156,7 @@ WebView).
 | `apps/nuvio-desktop/ui/collections.js` | formato dos cards, GIF da pasta animando sozinho no celular, crossfade das capas, fontes TMDB e diagnóstico de falhas |
 | `apps/nuvio-desktop/src/services.rs` + `crates/nuvio-integrations/src/tmdb.rs` | comando `tmdb_folder_items` e `TmdbClient::get` |
 | `apps/nuvio-desktop/src/player.rs` | `audio-add` do mpv para tocar o vídeo de uma fonte com o áudio de outra |
+| `apps/nuvio-desktop/src/lib.rs` (`player_set_orientation`) | gira a Activity no Android via JNI |
 | `apps/nuvio-desktop/src/lib.rs` | idiomas principal/secundário, modo noturno, SDH e `audio_url` no `player_play` |
 | `apps/nuvio-desktop/ui/detail-layout.js` | ordem/visibilidade das seções da tela de detalhes e estilo dos episódios (lista/horizontal) |
 | `apps/nuvio-desktop/ui/library-status.js` | status nativos da biblioteca, seções, troca de seção e espelhamento no Simkl |

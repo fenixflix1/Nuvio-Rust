@@ -120,7 +120,6 @@ fn default_episode_card_style() -> String {
 }
 
 /// Junta o idioma preferido e o secundário numa única lista de prioridade do mpv.
-#[allow(dead_code)]
 fn join_lang_prefs(primary: &str, secondary: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for value in [primary, secondary] {
@@ -133,7 +132,6 @@ fn join_lang_prefs(primary: &str, secondary: &str) -> String {
 }
 
 /// Modo noturno do NuvioMobile → filtro de normalização de volume do mpv.
-#[allow(dead_code)]
 fn night_mode_filter(mode: &str) -> Option<&'static str> {
     match mode.trim().to_lowercase().as_str() {
         "low" => Some("dynaudnorm=f=200:g=9"),
@@ -141,6 +139,31 @@ fn night_mode_filter(mode: &str) -> Option<&'static str> {
         "high" => Some("dynaudnorm=f=100:g=25"),
         _ => None,
     }
+}
+
+/// Opções do mpv a partir dos ajustes salvos, usadas pelo player integrado e pelo externo.
+fn video_options_for(
+    settings: &DesktopSettings,
+    anime: bool,
+    cache: &std::path::Path,
+) -> Result<video_options::VideoOptions, String> {
+    let mut options = settings
+        .playback
+        .prepare(anime, cache)?
+        .with_languages(
+            &join_lang_prefs(&settings.preferred_audio_lang, &settings.secondary_preferred_audio_lang),
+            &join_lang_prefs(&settings.preferred_sub_lang, &settings.secondary_preferred_sub_lang),
+        );
+    if !settings.auto_subtitle_select {
+        options.options.push(("sub-auto", "no"));
+    }
+    if settings.subtitle_strip_sdh {
+        options.options.push(("sub-filter-sdh", "yes"));
+    }
+    if let Some(filter) = night_mode_filter(&settings.night_mode) {
+        options.options.push(("af", filter));
+    }
+    Ok(options)
 }
 fn default_detail_bg_mode() -> String {
     "cinematic".to_string()
@@ -2479,24 +2502,10 @@ async fn player_play(
     #[cfg(not(target_os = "android"))]
     {
     let settings = load_settings_inner(&state.kv);
-    let mut options = settings
-        .playback
-        .prepare(anime.unwrap_or(false), &state.paths.cache_dir)?
-        .with_languages(
-            &join_lang_prefs(&settings.preferred_audio_lang, &settings.secondary_preferred_audio_lang),
-            &join_lang_prefs(&settings.preferred_sub_lang, &settings.secondary_preferred_sub_lang),
-        );
-    if !settings.auto_subtitle_select {
-        options.options.push(("sub-auto", "no"));
-    }
-    if settings.subtitle_strip_sdh {
-        options.options.push(("sub-filter-sdh", "yes"));
-    }
-    if let Some(filter) = night_mode_filter(&settings.night_mode) {
-        options.options.push(("af", filter));
-    }
+    let options = video_options_for(&settings, anime.unwrap_or(false), &state.paths.cache_dir)?;
+    let audio_url = audio_url.as_deref().map(str::trim).filter(|value| !value.is_empty());
     if settings.external_player_enabled {
-        return launch_mpv_external(&state, &clean_url, headers, &options);
+        return launch_mpv_external(&state, &clean_url, headers, &options, audio_url);
     }
 
     let scale = window.scale_factor().unwrap_or(1.0);
@@ -2519,7 +2528,7 @@ async fn player_play(
         controls_url,
         initial_controls_json,
         &options,
-        audio_url.as_deref(),
+        audio_url,
     );
     match res {
         Ok(has_overlay) => {
@@ -2533,10 +2542,10 @@ async fn player_play(
         Err(embed_err) => {
             tracing::error!("Embedded libmpv unavailable ({embed_err}); falling back to external mpv");
             eprintln!("Embedded libmpv unavailable ({embed_err}); falling back to external mpv");
-            launch_mpv_external(&state, &clean_url, headers, &options)
+                        launch_mpv_external(&state, &clean_url, headers, &options, audio_url)
         }
     }
-    }
+}
 }
 
 #[tauri::command]
@@ -2556,6 +2565,124 @@ fn player_set_bounds(
         (f64::from(w) * scale).round().max(16.0) as u32,
         (f64::from(h) * scale).round().max(16.0) as u32,
     );
+}
+
+/// Fixa a orientação da Activity no Android (o WebView não implementa
+/// `screen.orientation.lock`, então o botão "Girar" precisava disso).
+/// `mode`: `landscape` | `portrait` | `auto`. Retorna `false` fora do Android.
+#[tauri::command]
+fn player_set_orientation(app: AppHandle, mode: String) -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        // Valores de android.content.pm.ActivityInfo.
+        let requested: i32 = match mode.as_str() {
+            "landscape" => 6, // SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            "portrait" => 7,  // SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            _ => 4,           // SCREEN_ORIENTATION_SENSOR (segue o sensor)
+        };
+        app.run_on_main_thread(move || {
+            let ctx = ndk_context::android_context();
+            let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }) else {
+                return;
+            };
+            let Ok(mut env) = vm.attach_current_thread() else {
+                return;
+            };
+            let activity = unsafe { jni::objects::JObject::from_raw(ctx.context().cast()) };
+            let _ = env.call_method(
+                &activity,
+                "setRequestedOrientation",
+                "(I)V",
+                &[jni::objects::JValue::Int(requested)],
+            );
+        })
+        .map_err(|e| e.to_string())?;
+        return Ok(true);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, mode);
+        Ok(false)
+    }
+}
+
+/// Entra no Picture-in-Picture **do Android** (janela do sistema, sobre outros apps).
+/// O mini player interno continua sendo o fallback no desktop. Retorna `false` fora do Android.
+#[tauri::command]
+fn player_enter_pip(app: AppHandle) -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        app.run_on_main_thread(move || {
+            let ctx = ndk_context::android_context();
+            let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }) else {
+                return;
+            };
+            let Ok(mut env) = vm.attach_current_thread() else {
+                return;
+            };
+            let activity = unsafe { jni::objects::JObject::from_raw(ctx.context().cast()) };
+
+            // API 26+ aceita PictureInPictureParams com proporção 16:9.
+            let sdk = env
+                .find_class("android/os/Build$VERSION")
+                .and_then(|class| {
+                    env.get_static_field(&class, "SDK_INT", "I")
+                        .map(|value| value.i().unwrap_or(0))
+                })
+                .unwrap_or(0);
+
+            if sdk >= 26 {
+                let added = (|| -> jni::errors::Result<()> {
+                    let ratio = env.new_object(
+                        "android/util/Rational",
+                        "(II)V",
+                        &[jni::objects::JValue::Int(16), jni::objects::JValue::Int(9)],
+                    )?;
+                    let builder = env.new_object(
+                        "android/app/PictureInPictureParams$Builder",
+                        "()V",
+                        &[],
+                    )?;
+                    env.call_method(
+                        &builder,
+                        "setAspectRatio",
+                        "(Landroid/util/Rational;)Landroid/app/PictureInPictureParams$Builder;",
+                        &[jni::objects::JValue::Object(&ratio)],
+                    )?;
+                    let params = env
+                        .call_method(
+                            &builder,
+                            "build",
+                            "()Landroid/app/PictureInPictureParams;",
+                            &[],
+                        )?
+                        .l()?;
+                    env.call_method(
+                        &activity,
+                        "enterPictureInPictureMode",
+                        "(Landroid/app/PictureInPictureParams;)Z",
+                        &[jni::objects::JValue::Object(&params)],
+                    )?;
+                    Ok(())
+                })();
+                if added.is_ok() {
+                    return;
+                }
+                let _ = env.exception_clear();
+            }
+
+            // API 24/25 (ou falha do builder): método sem parâmetros.
+            let _ = env.call_method(&activity, "enterPictureInPictureMode", "()Z", &[]);
+            let _ = env.exception_clear();
+        })
+        .map_err(|e| e.to_string())?;
+        return Ok(true);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(false)
+    }
 }
 
 #[tauri::command]
@@ -2797,6 +2924,7 @@ fn launch_mpv_external(
     clean_url: &str,
     headers: Option<HashMap<String, String>>,
     options: &video_options::VideoOptions,
+    audio_url: Option<&str>,
 ) -> Result<String, String> {
     let settings = load_settings_inner(&state.kv);
     let mpv_bin = resolve_mpv_binary(&settings.mpv_path);
@@ -2819,6 +2947,9 @@ fn launch_mpv_external(
     {
         cmd.arg(format!("--http-header-fields={arg_val}"));
     }
+    if let Some(audio) = audio_url {
+        cmd.arg(format!("--audio-file={audio}"));
+    }
     cmd.arg("--").arg(clean_url);
     cmd.spawn()
         .map(|child| format!("external:{mpv_bin}:{}", child.id()))
@@ -2831,20 +2962,16 @@ fn launch_mpv(
     url: String,
     anime: Option<bool>,
     headers: Option<HashMap<String, String>>,
+    audio_url: Option<String>,
 ) -> Result<String, String> {
     let clean_url = url.trim();
     if clean_url.is_empty() {
         return Err("Empty stream URL.".to_string());
     }
     let settings = load_settings_inner(&state.kv);
-    let options = settings
-        .playback
-        .prepare(anime.unwrap_or(false), &state.paths.cache_dir)?
-        .with_languages(
-            &join_lang_prefs(&settings.preferred_audio_lang, &settings.secondary_preferred_audio_lang),
-            &join_lang_prefs(&settings.preferred_sub_lang, &settings.secondary_preferred_sub_lang),
-        );
-    launch_mpv_external(&state, clean_url, headers, &options)
+    let options = video_options_for(&settings, anime.unwrap_or(false), &state.paths.cache_dir)?;
+    let audio_url = audio_url.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    launch_mpv_external(&state, clean_url, headers, &options, audio_url)
 }
 
 async fn complete_auth_session(
@@ -3314,6 +3441,8 @@ pub fn run() {
             clear_continue_watching_cache,
             player_play,
             player_set_bounds,
+            player_set_orientation,
+            player_enter_pip,
             player_push_controls,
             player_focus_overlay,
             player_ui_message,

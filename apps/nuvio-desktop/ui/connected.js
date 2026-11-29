@@ -160,9 +160,9 @@ async function resolveConnectedMedia(req) {
   return {...req, url, headers:null};
 }
 
-async function launchConnectedExternal(url, headers, stream, ctx) {
+async function launchConnectedExternal(url, headers, stream, ctx, audioUrl) {
   const req = await resolveConnectedMedia({url, headers, fileIdx:stream.fileIdx, season:ctx.episode?.season, episode:ctx.episode?.episode ?? ctx.episode?.number});
-  return invoke('launch_mpv',{url:req.url, headers:req.headers, anime:playbackIsAnime(ctx)});
+  return invoke('launch_mpv',{url:req.url, headers:req.headers, anime:playbackIsAnime(ctx), audioUrl: audioUrl || null});
 }
 
 async function loadSeekPreview(ctx, duration) {

@@ -400,6 +400,8 @@ function setTab(tab) {
   document.querySelectorAll('.tab-panel').forEach((p) => {
     p.classList.toggle('active', p.id === `tab-${tab}`);
   });
+  // A página de streams ocupa a tela inteira no celular (sem a barra de abas).
+  document.body.classList.toggle('streams-screen-open', tab === 'streams');
   if (tab !== 'streams' && !playerActive && partyLive.active) {
     reportPartyPlayerStatus('browsing', '');
   }
@@ -4036,18 +4038,22 @@ async function openStreamsScreen(ctx) {
   document.getElementById('streams-bg-image').style.backgroundImage = artwork ? `url("${artwork}")` : 'none';
   document.getElementById('streams-screen-root').classList.toggle('streams-bg-plain', !artwork);
 
-  const epLabel = ctx.episode
-    ? `T${ctx.episode.season ?? 1} E${ctx.episode.episode ?? ctx.episode.number ?? 1} - ${ctx.episode.title || ctx.episode.name || 'Episódio'}`
+  const epKicker = ctx.episode
+    ? `T${ctx.episode.season ?? 1} E${ctx.episode.episode ?? ctx.episode.number ?? 1}`
     : '';
+  const epName = ctx.episode ? (ctx.episode.title || ctx.episode.name || 'Episódio') : '';
 
   document.getElementById('streams-meta-summary').innerHTML = `
-    ${ctx.logo ? `<img src="${esc(ctx.logo)}" style="max-width:100%;max-height:120px;object-fit:contain;" alt="" />` : `<h2 style="margin:0;font-size:32px;font-weight:900;text-shadow:0 2px 6px rgba(0,0,0,0.8);">${esc(ctx.title)}</h2>`}
-    ${epLabel ? `<div style="font-size:16px;font-weight:700;color:rgba(255,255,255,0.9);text-shadow:0 1px 4px rgba(0,0,0,0.9);">${esc(epLabel)}</div>` : ''}
+    ${ctx.logo ? `<img class="streams-meta-logo" src="${esc(ctx.logo)}" alt="" />` : ''}
+    ${epKicker ? `<div class="streams-meta-kicker">${esc(epKicker)}</div>` : ''}
+    <div class="streams-meta-title">${esc(ctx.episode ? epName : ctx.title)}</div>
+    ${ctx.episode ? `<div class="streams-meta-show">${esc(ctx.title)}</div>` : ''}
   `;
 
   const bannerEl = document.getElementById('streams-resume-banner');
   if (ctx.resumePositionSecs && ctx.resumePositionSecs > 5) {
-    bannerEl.textContent = `Continuando de ${formatClock(ctx.resumePositionSecs)}`;
+    // No celular o horário aparece como "0:13" (sem zero à esquerda), igual ao NuvioMobile.
+    bannerEl.textContent = `Retomar de ${formatClock(ctx.resumePositionSecs).replace(/^0(?=\d:)/, '')}`;
     bannerEl.classList.remove('hidden');
   } else {
     bannerEl.classList.add('hidden');
@@ -4120,11 +4126,14 @@ function renderStreamsView(ctx, stillSearching) {
   const statusEl = document.getElementById('streams-status-bar');
   const listEl = document.getElementById('streams-cards-list');
   const prevFilterScroll = filterRow.scrollLeft;
+  // No celular os cards seguem o layout do NuvioMobile: título, linhas de detalhe e chip de tamanho.
+  const mobileStreams = isMobileLayout() || isAndroidWebView();
 
   const totalCount = streamGroups.reduce((acc, g) => acc + g.streams.length, 0);
-  statusEl.textContent = stillSearching
-    ? (totalCount > 0 ? `${totalCount} stream(s) carregadas…` : 'Buscando nos addons…')
-    : (totalCount > 0 ? '' : 'Nenhuma stream encontrada nos addons ativos.');
+  // No celular o "Buscando…" fica em cada addon, não numa linha solta acima da lista.
+  statusEl.textContent = totalCount === 0
+    ? (stillSearching ? (mobileStreams && streamGroups.length ? '' : 'Buscando nos addons…') : 'Nenhuma stream encontrada nos addons ativos.')
+    : (!mobileStreams && stillSearching ? `${totalCount} stream(s) carregadas…` : '');
 
   filterRow.innerHTML = [
     `<button class="streams-refresh-btn ${stillSearching ? 'spin-icon' : ''}" id="btn-streams-refresh" title="Atualizar streams">${SVG_REFRESH}</button>`,
@@ -4169,6 +4178,18 @@ function renderStreamsView(ctx, stillSearching) {
         ? `<img src="${esc(g.addon_logo)}" alt="" decoding="async" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" /><span style="display:none;align-items:center;justify-content:center;">${ADDON_PUZZLE_SVG}</span>`
         : ADDON_PUZZLE_SVG;
 
+      if (mobileStreams) {
+        const lines = desc.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 7);
+        const sizeLabel = showSize ? formattedSize : '';
+        return `
+          <button class="stream-card-btn stream-card-mobile" data-stream-idx="${idx}" ${playable ? '' : 'disabled'}>
+            <div class="stream-card-title">${esc(streamTitle)}</div>
+            ${lines.length ? `<div class="stream-card-lines">${lines.map((line) => `<span>${esc(line)}</span>`).join('')}</div>` : ''}
+            ${sizeLabel ? `<span class="stream-card-size">TAMANHO ${esc(sizeLabel)}</span>` : ''}
+          </button>
+        `;
+      }
+
       return `
         <button class="stream-card-btn" data-stream-idx="${idx}" ${playable ? '' : 'disabled'}>
           <div class="stream-card-main">
@@ -4186,13 +4207,24 @@ function renderStreamsView(ctx, stillSearching) {
         </button>
       `;
     }).join('');
+    const searchingHere = stillSearching && g.streams.length === 0;
     return `
       <div class="stream-group-block">
-        <div class="stream-group-header">${esc(g.addon_name)}</div>
+        <div class="stream-group-header">
+          <span>${esc(g.addon_name)}</span>
+          ${searchingHere ? '<span class="stream-group-searching">Buscando…</span>' : ''}
+        </div>
         <div class="stream-group-cards">${cardsHtml}</div>
       </div>
     `;
-  }).join('');
+  }).join('') + (stillSearching && activeScrapers.length
+    ? activeScrapers
+      .filter((name) => !visibleGroups.some((g) => g.addon_name.toLowerCase() === String(name).toLowerCase()))
+      .map((name) => `
+      <div class="stream-group-block stream-group-pending">
+        <div class="stream-group-header"><span>${esc(name)}</span><span class="stream-group-searching">Buscando…</span></div>
+      </div>`).join('')
+    : '');
 
   // Áudio de outra fonte: vídeo de um provedor + áudio pt-BR de outro (mpv `audio-add`).
   const audioSourceEl = document.getElementById('streams-audio-source');
@@ -4205,7 +4237,8 @@ function renderStreamsView(ctx, stillSearching) {
         url: stream.url,
         label: ((stream.name || stream.title || 'stream').split('\n')[0] || 'stream').trim(),
       }));
-    const canDualAudio = audioOptions.length > 1 && !isAndroidWebView();
+    // Recurso de desktop (mpv `audio-add`): não aparece no celular.
+    const canDualAudio = audioOptions.length > 1 && !isAndroidWebView() && !isMobileLayout();
     audioSourceEl.classList.toggle('hidden', !canDualAudio);
     if (canDualAudio) {
       const chosen = ctx.audioSourceUrl && audioOptions.some((option) => option.url === ctx.audioSourceUrl)
@@ -4223,12 +4256,17 @@ function renderStreamsView(ctx, stillSearching) {
           ? 'O player vai usar o áudio dessa fonte com o vídeo escolhido.'
           : 'Áudio volta a ser o da stream escolhida.');
       };
+    } else {
+      audioSelect.innerHTML = '';
+      audioSelect.onchange = null;
+      ctx.audioSourceUrl = '';
     }
   }
 
   const playEntry = (s, g, url, headers, epSubtitle, forceExternal) => {
     if (forceExternal) {
-      launchConnectedExternal(url, headers, s, ctx).catch((err) => showToast(String(err)));
+      launchConnectedExternal(url, headers, s, ctx, ctx.audioSourceUrl && ctx.audioSourceUrl !== url ? ctx.audioSourceUrl : null)
+        .catch((err) => showToast(String(err)));
       return;
     }
     startInAppPlayback({
@@ -6309,23 +6347,33 @@ function isAndroidWebView() {
   return /Android/i.test(navigator.userAgent || '');
 }
 
+// O WebView do Android não implementa screen.orientation.lock: quem gira a tela é a Activity.
+function setPlayerOrientationNative(mode) {
+  return invoke('player_set_orientation', { mode }).catch(() => false);
+}
+
 function lockPlayerLandscape() {
   if (!isMobileLayout() && !isAndroidWebView()) return;
+  setPlayerOrientationNative('landscape');
   try {
     const pending = screen.orientation?.lock?.('landscape');
     if (pending?.catch) pending.catch(() => {});
-  } catch {
-    // WebView sem Screen Orientation API: o manifest (fullSensor) resolve na rotação manual.
-  }
+  } catch {}
 }
 
 function unlockPlayerOrientation() {
+  setPlayerOrientationNative('auto');
   try {
     screen.orientation?.unlock?.();
   } catch {}
 }
 
 async function rotatePlayerToLandscape() {
+  const target = window.innerWidth > window.innerHeight ? 'portrait' : 'landscape';
+  if (await setPlayerOrientationNative(target)) {
+    notifyPlayerToast(target === 'landscape' ? 'Tela estendida (paisagem).' : 'Tela de volta ao modo retrato.');
+    return;
+  }
   let locked = false;
   try {
     await screen.orientation?.lock?.('landscape');
@@ -6675,7 +6723,7 @@ async function closeEmbeddedPlayer() {
     teardownWebviewVideo();
     playerActive = false;
     activePlayerCtx = null;
-    document.getElementById('player-shell').classList.remove('overlay-active', 'fallback-active', 'mobile-controls-hidden');
+    document.getElementById('player-shell').classList.remove('overlay-active', 'fallback-active', 'mobile-controls-hidden', 'pip-mode');
     if (playerStateUnlisten) { playerStateUnlisten(); playerStateUnlisten = null; }
     if (playerUiEventUnlisten) { playerUiEventUnlisten(); playerUiEventUnlisten = null; }
 
@@ -6709,6 +6757,9 @@ async function closeEmbeddedPlayer() {
 window.addEventListener('resize', () => {
   if (!playerActive) return;
   invoke('player_set_bounds', getPlayerStageBounds());
+  // Janela do PiP do Android é pequena: esconde as barras e deixa só o vídeo.
+  const pipSized = window.innerWidth <= 520 && window.innerHeight <= 340;
+  document.getElementById('player-shell')?.classList.toggle('pip-mode', pipSized);
 });
 
 function blockFallbackControlIfPartyLocked() {
@@ -6903,10 +6954,25 @@ document.getElementById('btn-player-sub-bigger')?.addEventListener('click', () =
   setPlayerSubtitleStyle({ fontSizeSp: Math.min(42, cur + 2) });
 });
 document.getElementById('btn-player-rotate')?.addEventListener('click', () => rotatePlayerToLandscape());
-document.getElementById('btn-player-pip')?.addEventListener('click', () => enterMiniPlayer());
+// No Android o mini player é o PiP do sistema (janela que fica sobre outros apps).
+async function enterPictureInPicture() {
+  if (!playerActive) return;
+  const native = await invoke('player_enter_pip').catch(() => false);
+  if (native) {
+    const video = getWebviewVideoEl();
+    if (video) video.play?.().catch(() => {});
+    document.getElementById('player-shell')?.classList.add('pip-mode');
+    notifyPlayerToast('Mini player do Android ativo: o vídeo continua fora do app.');
+    return false;
+  }
+  enterMiniPlayer();
+  return true;
+}
+
+document.getElementById('btn-player-pip')?.addEventListener('click', () => { enterPictureInPicture(); });
 document.getElementById('btn-player-pip-sheet')?.addEventListener('click', () => {
   openPlayerSettings(false);
-  enterMiniPlayer();
+  enterPictureInPicture();
 });
 document.getElementById('btn-mini-expand')?.addEventListener('click', () => exitMiniPlayer());
 document.getElementById('btn-mini-close')?.addEventListener('click', () => exitMiniPlayer(true));
@@ -8884,7 +8950,10 @@ function applyPlaybackForm(s) {
   setLangSelect('set-secondary-audio', s.secondary_preferred_audio_lang || '');
   setLangSelect('set-secondary-sub', s.secondary_preferred_sub_lang || '');
   const autoSubEl = document.getElementById('set-auto-sub');
-  if (autoSubEl) autoSubEl.checked = s.auto_subtitle_select !== false;
+  if (autoSubEl) {
+    autoSubEl.checked = s.auto_subtitle_select !== false;
+    autoSubEl.disabled = document.getElementById('set-pref-sub').value === 'none';
+  }
   const subSdhEl = document.getElementById('set-sub-sdh');
   if (subSdhEl) subSdhEl.checked = Boolean(s.subtitle_strip_sdh);
   const nightModeEl = document.getElementById('set-night-mode');
@@ -8986,7 +9055,6 @@ document.getElementById('btn-apply-custom-theme').addEventListener('click', () =
 });
 
 document.getElementById('btn-save-settings').addEventListener('click', async () => {
-  const s = await invoke('load_settings');
   await persistSettingsPatch({
     external_player_enabled: document.getElementById('set-external-player').checked,
     pause_overlay_enabled: document.getElementById('set-pause-overlay').checked,
@@ -8997,8 +9065,7 @@ document.getElementById('btn-save-settings').addEventListener('click', async () 
     preferred_sub_lang: langValueForBackend(document.getElementById('set-pref-sub').value),
     secondary_preferred_audio_lang: langValueForBackend(document.getElementById('set-secondary-audio').value),
     secondary_preferred_sub_lang: langValueForBackend(document.getElementById('set-secondary-sub').value),
-    auto_subtitle_select: document.getElementById('set-auto-sub').checked
-      && document.getElementById('set-pref-sub').value !== 'none',
+    auto_subtitle_select: document.getElementById('set-auto-sub').checked,
     subtitle_strip_sdh: document.getElementById('set-sub-sdh').checked,
     night_mode: document.getElementById('set-night-mode').value,
     playback: Object.fromEntries(Array.from(document.querySelectorAll('[data-playback]'), el =>
@@ -9012,7 +9079,7 @@ document.getElementById('btn-save-settings').addEventListener('click', async () 
     introdb_url: document.getElementById('set-introdb-url').value.trim(),
     introdb_api_key: document.getElementById('set-introdb-key').value.trim(),
     subtitle_style: {
-      ...(s.subtitle_style || DEFAULT_SUBTITLE_STYLE),
+      ...(appSettings?.subtitle_style || DEFAULT_SUBTITLE_STYLE),
       fontSizeSp: Number(document.getElementById('set-sub-size').value) || 20,
       bold: document.getElementById('set-sub-bold').checked,
       outlineEnabled: document.getElementById('set-sub-outline').checked,
@@ -9021,6 +9088,14 @@ document.getElementById('btn-save-settings').addEventListener('click', async () 
   });
   document.getElementById('settings-status').textContent = 'Salvo!';
   showToast('Ajustes de reprodução salvos.');
+});
+
+// "Nenhuma" já significa sem legenda: desliga e trava a seleção automática.
+document.getElementById('set-pref-sub').addEventListener('change', (e) => {
+  const autoEl = document.getElementById('set-auto-sub');
+  const none = e.target.value === 'none';
+  autoEl.disabled = none;
+  if (none) autoEl.checked = false;
 });
 
 // Preenche um select de idioma aceitando valores antigos que não estão na lista.
