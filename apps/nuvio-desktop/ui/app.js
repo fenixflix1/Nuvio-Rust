@@ -2388,15 +2388,46 @@ function renderPosterCard(item) {
 const heroBackdropCache = new Map();
 const heroBackdropPending = new Set();
 const heroMetaCache = new Map();
+const heroMetaRetryAt = new Map();
 const metaDetailsCache = new Map();
 const metaDetailsPending = new Map();
 
+function heroCacheKey(itemOrType, maybeId) {
+  if (itemOrType && typeof itemOrType === 'object') {
+    return `${itemOrType.type || 'movie'}:${itemOrType.id}`;
+  }
+  return `${itemOrType || 'movie'}:${maybeId}`;
+}
+
+function resolveHeroLogoUrl(item) {
+  if (!item) return '';
+  if (item.logo) return item.logo;
+  const imdbCandidate = [item.imdbId, item.imdb_id, item.id]
+    .find((v) => /^tt\d+$/i.test(String(v || '').trim()));
+  return imdbCandidate
+    ? `https://images.metahub.space/logo/medium/${String(imdbCandidate).trim()}/img`
+    : '';
+}
+
+function wireHeroLogoFallback(logoImg, title) {
+  if (!logoImg) return;
+  logoImg.addEventListener('error', () => {
+    const heading = document.createElement('h1');
+    heading.className = 'hero-title';
+    heading.textContent = title || '';
+    logoImg.replaceWith(heading);
+  }, { once: true });
+}
+
 function resolvedHeroItem(item) {
   if (!item) return item;
-  const cached = heroMetaCache.get(`${item.type || 'movie'}:${item.id}`);
+  const cached = heroMetaCache.get(heroCacheKey(item));
   if (!cached) return item;
   return {
     ...item,
+    logo: cached.logo || item.logo,
+    imdbId: cached.imdbId || item.imdbId,
+    release_info: cached.release_info || item.release_info,
     description: cached.description || item.description,
     banner: cached.background || cached.banner || item.banner,
     genres: (Array.isArray(cached.genres) && cached.genres.length) ? cached.genres : item.genres,
@@ -2439,9 +2470,9 @@ function isMobileLayout() {
   return window.innerWidth <= 720;
 }
 
-function applyHeroBackdrop(itemId, url) {
+function applyHeroBackdrop(itemId, url, itemType = '') {
   const cur = heroItems[heroIdx % (heroItems.length || 1)];
-  if (!cur || cur.id !== itemId || !url) return;
+  if (!cur || cur.id !== itemId || (itemType && (cur.type || 'movie') !== itemType) || !url) return;
   const frame = document.querySelector('#home-hero-container .hero-frame');
   if (!frame) return;
   let img = frame.querySelector('.hero-bg');
@@ -2462,6 +2493,22 @@ function applyHeroMeta(itemId, itemType) {
   const resolved = resolvedHeroItem(cur);
   const frame = document.querySelector('#home-hero-container .hero-frame');
   if (!frame) return;
+  const logoUrl = resolveHeroLogoUrl(resolved);
+  if (logoUrl) {
+    const curLogo = frame.querySelector('.hero-logo');
+    const curTitle = frame.querySelector('.hero-title');
+    if (curTitle) {
+      const img = document.createElement('img');
+      img.className = 'hero-logo';
+      img.src = logoUrl;
+      img.alt = resolved.name || '';
+      img.decoding = 'async';
+      wireHeroLogoFallback(img, resolved.name || '');
+      curTitle.replaceWith(img);
+    } else if (curLogo && curLogo.getAttribute('src') !== logoUrl) {
+      curLogo.src = logoUrl;
+    }
+  }
   const metaHost = frame.querySelector('.hero-meta-row');
   if (metaHost) {
     metaHost.innerHTML = buildHeroMetaHtml(resolved, isMobileLayout());
@@ -2475,23 +2522,38 @@ function applyHeroMeta(itemId, itemType) {
 }
 
 function prefetchHeroSlide(item) {
-  if (!item?.id || heroBackdropCache.has(item.id) || heroBackdropPending.has(item.id)) return;
-  heroBackdropPending.add(item.id);
+  if (!item?.id) return;
+  const key = heroCacheKey(item);
+  if ((heroBackdropCache.has(key) && heroMetaCache.has(key)) || heroBackdropPending.has(key)) return;
+  const retryAt = heroMetaRetryAt.get(key) || 0;
+  if (retryAt && Date.now() < retryAt) return;
+  heroBackdropPending.add(key);
   fetchMetaDetailsCached(item.type, item.id)
     .then((meta) => {
+      heroMetaRetryAt.delete(key);
       const url = optimizeBackdropUrl(meta?.background || meta?.banner || '', 1280);
-      setBoundedMapEntry(heroBackdropCache, item.id, url, 16);
+      setBoundedMapEntry(heroBackdropCache, key, url, 16);
       if (meta && typeof meta === 'object') {
         const ageRating = meta.ageRating
+          || meta.age_rating
           || meta.app_extras?.certificationLocal
           || meta.certification
           || meta.app_extras?.certification
+          || meta.rated
+          || meta.mpaa
           || '';
-        setBoundedMapEntry(heroMetaCache, `${item.type || 'movie'}:${item.id}`, {
+        const rel = meta.releaseInfo
+          || meta.release_info
+          || (meta.released ? String(meta.released).slice(0, 10) : '')
+          || '';
+        setBoundedMapEntry(heroMetaCache, key, {
+          logo: String(meta.logo || meta.logo_url || meta.app_extras?.logo || '').trim(),
+          imdbId: String(meta.imdb_id || meta.imdbId || '').trim(),
+          release_info: String(rel || '').trim(),
           description: meta.description || '',
           background: url,
           genres: Array.isArray(meta.genres) ? meta.genres : [],
-          imdbRating: meta.imdbRating || meta.imdb_rating || '',
+          imdbRating: meta.imdbRating || meta.imdb_rating || meta.rating || '',
           runtime: meta.runtime || '',
           status: meta.status || '',
           ageRating: String(ageRating || '').trim(),
@@ -2499,11 +2561,14 @@ function prefetchHeroSlide(item) {
           externalRatings: Array.isArray(meta.externalRatings) ? meta.externalRatings : null,
         }, 16);
       }
-      applyHeroBackdrop(item.id, url);
+      applyHeroBackdrop(item.id, url, item.type || 'movie');
       applyHeroMeta(item.id, item.type);
     })
-    .catch(() => setBoundedMapEntry(heroBackdropCache, item.id, '', 16))
-    .finally(() => heroBackdropPending.delete(item.id));
+    .catch(() => {
+      // Não trava em branco para sempre se a rede oscilou no Android: tenta novamente em 15s.
+      setBoundedMapEntry(heroMetaRetryAt, key, Date.now() + 15000, 16);
+    })
+    .finally(() => heroBackdropPending.delete(key));
 }
 
 function prefetchHeroBackdrops() {
@@ -2537,7 +2602,7 @@ function syncMobileHeroHeight() {
 }
 
 function formatHeroImdb(raw) {
-  const num = Number(String(raw ?? '').replace(',', '.').trim());
+  const num = parseFloat(String(raw ?? '').replace(',', '.').trim());
   if (!Number.isFinite(num) || num <= 0) return '';
   return num.toFixed(1);
 }
@@ -2599,11 +2664,13 @@ function renderHero() {
   const draw = () => {
     const rawItem = heroItems[heroIdx % heroItems.length];
     const item = resolvedHeroItem(rawItem);
+    const key = heroCacheKey(rawItem);
     // Desktop uses horizontal backdrop; mobile portrait hero uses centered poster like Nuvio Mobile.
-    const cachedBackdrop = heroBackdropCache.get(item.id);
+    const cachedBackdrop = heroBackdropCache.get(key);
     const desktopBg = optimizeBackdropUrl(cachedBackdrop || item.banner || (cachedBackdrop === '' ? item.poster : '') || '', 1280);
     const mobile = isMobileLayout();
     const bg = mobile ? (optimizePosterUrl(item.poster, 500) || desktopBg) : desktopBg;
+    const heroLogo = resolveHeroLogoUrl(item);
     const metaHtml = buildHeroMetaHtml(item, mobile);
     prefetchHeroSlide(rawItem);
     if (heroItems.length > 1) prefetchHeroSlide(heroItems[(heroIdx + 1) % heroItems.length]);
@@ -2619,7 +2686,7 @@ function renderHero() {
           </button>
         </div>
         <div class="hero-content">
-          ${item.logo ? `<img class="hero-logo" src="${esc(item.logo)}" alt="${esc(item.name)}" />` : `<h1 class="hero-title">${esc(item.name)}</h1>`}
+          ${heroLogo ? `<img class="hero-logo" src="${esc(heroLogo)}" decoding="async" alt="${esc(item.name)}" />` : `<h1 class="hero-title">${esc(item.name)}</h1>`}
           <div class="hero-meta-row">${metaHtml}</div>
           ${item.description ? `<p class="hero-desc">${esc(item.description)}</p>` : ''}
           ${heroItems.length > 1 ? `<div class="hero-dots hero-dots-inline">${heroItems.map((_, idx) => `<button class="hero-dot ${idx === heroIdx ? 'active' : ''}" data-hero-dot="${idx}"></button>`).join('')}</div>` : ''}
@@ -2630,14 +2697,7 @@ function renderHero() {
       </div>
     `;
     const logoImg = container.querySelector('.hero-logo');
-    if (logoImg) {
-      logoImg.addEventListener('error', () => {
-        const heading = document.createElement('h1');
-        heading.className = 'hero-title';
-        heading.textContent = item.name || '';
-        logoImg.replaceWith(heading);
-      }, { once: true });
-    }
+    wireHeroLogoFallback(logoImg, item.name || '');
     const ratingHost = container.querySelector('[data-hero-ratings-host]');
     if (ratingHost) populateHeroRatings(ratingHost, item);
     document.getElementById('btn-hero-open-circle').addEventListener('click', (ev) => {
@@ -2914,24 +2974,40 @@ function dedupeFollowedList(items) {
   return out;
 }
 
-const _fpStored = (() => {
+function activeFollowedProfileIndex() {
+  return (typeof authState !== 'undefined' && authState?.active_profile_index) || 1;
+}
+
+function followedPeopleStorageKey() {
+  return `nuvio_followed_people_p${activeFollowedProfileIndex()}`;
+}
+
+function readFollowedPeopleLocal() {
   try {
-    return JSON.parse(localStorage.getItem('nuvio_followed_people') || '[]');
+    return dedupeFollowedList(JSON.parse(localStorage.getItem(followedPeopleStorageKey()) || '[]'));
   } catch {
     return [];
   }
-})();
-let followedPeopleList = dedupeFollowedList(_fpStored);
+}
+
+let followedPeopleList = readFollowedPeopleLocal();
+let pendingFollowedSave = Promise.resolve();
 
 function saveFollowedPeopleLocal() {
   try {
-    localStorage.setItem('nuvio_followed_people', JSON.stringify(followedPeopleList));
+    localStorage.setItem(followedPeopleStorageKey(), JSON.stringify(followedPeopleList));
+    localStorage.removeItem('nuvio_followed_people');
   } catch {}
 }
 
 function persistFollowedPeople() {
   saveFollowedPeopleLocal();
-  invoke('save_followed_people', { people: followedPeopleList }).catch(() => {});
+  const snapshot = followedPeopleList.slice();
+  pendingFollowedSave = pendingFollowedSave
+    .catch(() => {})
+    .then(() => invoke('save_followed_people', { people: snapshot }))
+    .catch(() => {});
+  return pendingFollowedSave;
 }
 
 function findFollowedIndex(person) {
@@ -2982,23 +3058,14 @@ function syncFollowedPersonMeta(person) {
 }
 
 async function refreshFollowedPeople() {
-  let dbList = [];
+  await pendingFollowedSave.catch(() => {});
+  let dbList = null;
   try {
-    dbList = await invoke('list_followed_people');
+    const res = await invoke('list_followed_people');
+    if (Array.isArray(res)) dbList = dedupeFollowedList(res);
   } catch {}
-  const localList = (() => {
-    try {
-      return JSON.parse(localStorage.getItem('nuvio_followed_people') || '[]');
-    } catch {
-      return [];
-    }
-  })();
-  const merged = dedupeFollowedList([...(Array.isArray(dbList) ? dbList : []), ...localList]);
-  followedPeopleList = merged;
+  followedPeopleList = dbList !== null ? dbList : readFollowedPeopleLocal();
   saveFollowedPeopleLocal();
-  if (merged.length && JSON.stringify(merged) !== JSON.stringify(dbList || [])) {
-    invoke('save_followed_people', { people: merged }).catch(() => {});
-  }
   if (activeTabName() === 'library') renderFollowingSection();
 }
 
@@ -3595,6 +3662,10 @@ function updateDetailScrollDim() {
   const dim = document.getElementById('detail-scroll-dim');
   const hero = document.querySelector('#tab-details .detail-hero');
   if (!dim || !hero) return;
+  if (document.getElementById('tab-details')?.classList.contains('is-mobile-detail')) {
+    dim.style.opacity = '0';
+    return;
+  }
   const heroH = hero.offsetHeight || 660;
   const progress = Math.min(1, Math.max(0, (mainViewportEl?.scrollTop || 0) / (heroH * 0.75)));
   const mode = appSettings?.detail_bg_mode || 'cinematic';
@@ -3607,6 +3678,8 @@ function renderDetailsScreen(preview, meta) {
   const title = m.name || preview.name || 'Sem título';
   const rawBg = m.background || preview.banner || m.poster || '';
   const bg = optimizeBackdropUrl(rawBg, 1280);
+  const isMobileDetail = isMobileLayout() || isAndroidWebView();
+  document.getElementById('tab-details')?.classList.toggle('is-mobile-detail', isMobileDetail);
   const backdropEl = document.getElementById('detail-screen-backdrop');
   if (backdropEl) {
     backdropEl.innerHTML = `
@@ -3659,7 +3732,7 @@ function renderDetailsScreen(preview, meta) {
     : [['Diretor', roleNames(/^diretor$/i)], ['Roteirista', writerNames]])
     .filter(([, names]) => names.length)
     .map(([label, names]) => [names.length > 1 ? creditPlural[label] : label, names.slice(0, 3).join(', ')]);
-  const genreLine = genres.slice(0, 4).join(' • ');
+  const genreLine = genres.slice(0, isMobileDetail ? 3 : 4).join(' • ');
   const badgeParts = [ageRating, statusLabel ? statusLabel.toUpperCase() : ''].filter(Boolean);
   const extRatingsHtml = ratingBadges(m.externalRatings);
   const showDetailImdb = imdb && !(appSettings?.services?.mdblist_enabled && Array.isArray(m.externalRatings) && m.externalRatings.length);
@@ -3690,6 +3763,60 @@ function renderDetailsScreen(preview, meta) {
     defaultEpisodeInfo = chosenEp;
   }
 
+  const factsRowHtml = `
+    <div class="detail-meta-chips detail-fact-row">
+      ${releaseYear ? `<span class="detail-fact-year">${esc(releaseYear)}</span>` : (release ? `<span class="detail-fact-year">${esc(formatDetailReleaseDate(release))}</span>` : '')}
+      ${seasonCountLabel ? `<span class="detail-fact-item">${esc(seasonCountLabel)}</span>` : ''}
+      ${runtime ? `<span class="detail-fact-item">${esc(runtime)}</span>` : ''}
+      ${badgeParts.length ? `
+        <span class="hero-status-pill">
+          <span>${esc(badgeParts[0])}</span>
+          ${badgeParts[1] ? `<span class="hero-status-divider"></span><span>${esc(badgeParts[1])}</span>` : ''}
+        </span>
+      ` : ''}
+      ${showDetailImdb ? `<span class="imdb-chip"><img src="assets/rating_imdb.png" alt="IMDb" /> ${esc(imdb)}</span>` : ''}
+      ${extRatingsHtml}
+    </div>
+  `;
+  const creditsHtml = creditLines.length ? `
+    <div class="detail-credit-lines">
+      ${creditLines.map(([label, value]) => `
+        <p class="detail-credit-line"><span class="detail-credit-label">${esc(label)}:</span> ${esc(value)}</p>
+      `).join('')}
+    </div>
+  ` : '';
+  const synopsisHtml = desc ? `
+    <div class="detail-synopsis-wrap">
+      <p class="detail-synopsis clamped" id="detail-synopsis">${esc(desc)}</p>
+      <button class="link-btn detail-synopsis-toggle" id="btn-toggle-synopsis">${isMobileDetail ? 'Mostrar mais ▾' : 'Ver mais'}</button>
+    </div>
+  ` : '';
+  const actionsRowHtml = `
+    <div class="detail-actions-row">
+      <button class="detail-play-btn" id="btn-detail-play">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
+        <span>${esc(defaultPlayLabel)}</span>
+      </button>
+      <button class="detail-circle-action ${inLib ? 'active' : ''}" id="btn-detail-library" title="${inLib ? 'Remover da Biblioteca' : 'Salvar na Biblioteca'}">${inLib ? '&#10003;' : '+'}</button>
+      <div class="detail-more-actions">
+        <button class="detail-circle-action ${titleWatched ? 'active' : ''}" id="btn-detail-watched" title="${titleWatched ? 'Desmarcar como assistido' : 'Marcar como assistido'}">
+          <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5M12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10m0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6"/></svg>
+        </button>
+        ${videos.length > 1 ? `
+          <button class="detail-circle-action" id="btn-detail-shuffle" title="Episódio aleatório">
+            <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04z"/></svg>
+          </button>
+        ` : ''}
+        ${trailers.length ? `
+          <button class="detail-circle-action" id="btn-detail-trailer" title="Assistir Trailer">
+            <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V4z"/></svg>
+          </button>
+        ` : ''}
+      </div>
+      <button class="detail-circle-action detail-more-toggle" id="btn-detail-more" type="button" aria-label="Mais ações" aria-expanded="false" title="Mais ações">⋯</button>
+    </div>
+  `;
+
   const heroWrap = document.getElementById('detail-hero-wrapper');
   heroWrap.innerHTML = `
     <div class="detail-hero">
@@ -3700,54 +3827,15 @@ function renderDetailsScreen(preview, meta) {
       </div>
       <div class="detail-hero-content">
         ${logo ? `<img class="detail-logo" src="${esc(logo)}" decoding="async" alt="${esc(title)}" />` : `<h1 class="detail-title">${esc(title)}</h1>`}
-        <div class="detail-meta-chips detail-fact-row">
-          ${releaseYear ? `<span class="detail-fact-year">${esc(releaseYear)}</span>` : (release ? `<span class="detail-fact-year">${esc(formatDetailReleaseDate(release))}</span>` : '')}
-          ${seasonCountLabel ? `<span class="detail-fact-item">${esc(seasonCountLabel)}</span>` : ''}
-          ${runtime ? `<span class="detail-fact-item">${esc(runtime)}</span>` : ''}
-          ${badgeParts.length ? `
-            <span class="hero-status-pill">
-              <span>${esc(badgeParts[0])}</span>
-              ${badgeParts[1] ? `<span class="hero-status-divider"></span><span>${esc(badgeParts[1])}</span>` : ''}
-            </span>
-          ` : ''}
-          ${showDetailImdb ? `<span class="imdb-chip"><img src="assets/rating_imdb.png" alt="IMDb" /> ${esc(imdb)}</span>` : ''}
-          ${extRatingsHtml}
-        </div>
-        ${genreLine ? `<div class="detail-genres">${esc(genreLine)}</div>` : ''}
-        ${creditLines.length ? `
-          <div class="detail-credit-lines">
-            ${creditLines.map(([label, value]) => `
-              <p class="detail-credit-line"><span class="detail-credit-label">${esc(label)}:</span> ${esc(value)}</p>
-            `).join('')}
-          </div>
-        ` : ''}
-        ${desc ? `
-          <p class="detail-synopsis clamped" id="detail-synopsis">${esc(desc)}</p>
-          <button class="link-btn" id="btn-toggle-synopsis" style="margin-top:6px;font-size:12px;">Ver mais</button>
-        ` : ''}
-        <div class="detail-actions-row">
-          <button class="detail-play-btn" id="btn-detail-play">
-            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
-            <span>${esc(defaultPlayLabel)}</span>
-          </button>
-          <button class="detail-circle-action ${inLib ? 'active' : ''}" id="btn-detail-library" title="${inLib ? 'Remover da Biblioteca' : 'Salvar na Biblioteca'}">${inLib ? '&#10003;' : '+'}</button>
-          <div class="detail-more-actions">
-            <button class="detail-circle-action ${titleWatched ? 'active' : ''}" id="btn-detail-watched" title="${titleWatched ? 'Desmarcar como assistido' : 'Marcar como assistido'}">
-              <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5M12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10m0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6"/></svg>
-            </button>
-            ${videos.length > 1 ? `
-              <button class="detail-circle-action" id="btn-detail-shuffle" title="Episódio aleatório">
-                <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04z"/></svg>
-              </button>
-            ` : ''}
-            ${trailers.length ? `
-              <button class="detail-circle-action" id="btn-detail-trailer" title="Assistir Trailer">
-                <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V4z"/></svg>
-              </button>
-            ` : ''}
-          </div>
-          <button class="detail-circle-action detail-more-toggle" id="btn-detail-more" type="button" aria-label="Mais ações" aria-expanded="false" title="Mais ações">⋯</button>
-        </div>
+        ${isMobileDetail ? `
+          ${genreLine ? `<div class="detail-genres">${esc(genreLine)}</div>` : ''}
+        ` : `
+          ${factsRowHtml}
+          ${genreLine ? `<div class="detail-genres">${esc(genreLine)}</div>` : ''}
+          ${creditsHtml}
+          ${synopsisHtml}
+          ${actionsRowHtml}
+        `}
       </div>
     </div>
   `;
@@ -3761,26 +3849,6 @@ function renderDetailsScreen(preview, meta) {
       detailLogoImg.replaceWith(heading);
     }, { once: true });
   }
-  const synopsisEl = document.getElementById('detail-synopsis');
-  const toggleSynopsisBtn = document.getElementById('btn-toggle-synopsis');
-  if (synopsisEl && toggleSynopsisBtn) {
-    requestAnimationFrame(() => {
-      if (synopsisEl.scrollHeight <= synopsisEl.clientHeight + 2) {
-        toggleSynopsisBtn.hidden = true;
-      }
-    });
-  }
-
-  // Seções Ações / Visão geral podem ser desligadas em Ajustes → Layout.
-  if (typeof detailSectionEnabled === 'function') {
-    if (!detailSectionEnabled('actions')) {
-      heroWrap.querySelector('.detail-actions-row')?.style.setProperty('display', 'none');
-    }
-    if (!detailSectionEnabled('overview')) {
-      heroWrap.querySelector('#detail-synopsis')?.style.setProperty('display', 'none');
-      heroWrap.querySelector('#btn-toggle-synopsis')?.style.setProperty('display', 'none');
-    }
-  }
 
   document.getElementById('btn-detail-back').addEventListener('click', () => navigateBackTab());
   document.getElementById('btn-detail-floating-back')?.addEventListener('click', () => navigateBackTab());
@@ -3793,117 +3861,20 @@ function renderDetailsScreen(preview, meta) {
     floatingLibBtn.onclick = () => document.getElementById('btn-detail-library')?.click();
   }
   const detailBodyEl = document.getElementById('detail-body-wrapper');
-  if (detailBodyEl && isMobileLayout()) {
+  if (detailBodyEl && isMobileDetail) {
     detailBodyEl.classList.remove('mobile-entering');
     void detailBodyEl.offsetWidth;
     detailBodyEl.classList.add('mobile-entering');
   }
 
-  // Ações extras ficam atrás do botão "⋯" no celular (padrão do Nuvio Mobile)
-  const moreToggle = document.getElementById('btn-detail-more');
-  moreToggle?.addEventListener('click', () => {
-    const row = moreToggle.closest('.detail-actions-row');
-    if (!row) return;
-    const expanded = row.classList.toggle('expanded');
-    moreToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-  });
-
-  document.getElementById('btn-toggle-synopsis')?.addEventListener('click', (e) => {
-    const p = document.getElementById('detail-synopsis');
-    if (!p) return;
-    const btn = e.currentTarget;
-    const wasClamped = p.classList.contains('clamped');
-    const startHeight = p.getBoundingClientRect().height;
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    p.style.maxHeight = 'none';
-    p.classList.toggle('clamped', !wasClamped);
-    const endHeight = p.getBoundingClientRect().height;
-    if (reduceMotion) {
-      p.style.maxHeight = '';
-    } else {
-      p.style.maxHeight = `${startHeight}px`;
-      p.style.transition = 'max-height 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
-      void p.offsetHeight;
-      p.style.maxHeight = `${endHeight}px`;
-      const clear = () => {
-        p.style.maxHeight = wasClamped ? `${endHeight}px` : '';
-        p.style.transition = '';
-        p.removeEventListener('transitionend', clear);
-      };
-      p.addEventListener('transitionend', clear);
-    }
-    btn.textContent = wasClamped ? 'Ver menos' : 'Ver mais';
-  });
-  document.getElementById('btn-detail-shuffle')?.addEventListener('click', () => {
-    const pool = videos.filter((v) => (v.season ?? 1) > 0);
-    const list = pool.length ? pool : videos;
-    const picked = list[Math.floor(Math.random() * list.length)];
-    if (!picked) return;
-    openStreamsScreen({
-      mediaType: preview.type,
-      videoId: picked.id || preview.id,
-      contentId: preview.id,
-      tmdbId: resolvedTmdbId ? String(resolvedTmdbId) : null,
-      title,
-      logo,
-      background: bg,
-      poster: m.poster || preview.poster || '',
-      episode: picked,
-      videos,
-      resumePositionSecs: 0,
-    });
-  });
-  document.getElementById('btn-detail-trailer')?.addEventListener('click', () => {
-    const tr = trailers[0];
-    if (tr?.url) invoke('open_external_url', { url: tr.url }).catch((e) => showToast(String(e)));
-  });
-  document.getElementById('btn-detail-library').addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    const saved = await toggleItemLibrary({
-      id: preview.id,
-      type: preview.type,
-      name: title,
-      poster: m.poster || preview.poster || '',
-      banner: bg,
-      logo,
-      description: desc,
-      release_info: release,
-      imdb_rating: imdb,
-    });
-    btn.classList.toggle('active', saved);
-    btn.innerHTML = saved ? '&#10003;' : '+';
-    const floatingLibBtn = document.getElementById('btn-detail-floating-library');
-    if (floatingLibBtn) {
-      floatingLibBtn.classList.toggle('active', saved);
-      floatingLibBtn.innerHTML = saved ? '&#10003;' : '+';
-    }
-  });
-  document.getElementById('btn-detail-watched').addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    const watched = await toggleItemWatched(preview.id, preview.type, title, null, null);
-    btn.classList.toggle('active', watched);
-    refreshPosterWatchedBadges();
-  });
-  document.getElementById('btn-detail-play').addEventListener('click', () => {
-    openStreamsScreen({
-      mediaType: preview.type,
-      videoId: defaultPlayId,
-      contentId: preview.id,
-      tmdbId: resolvedTmdbId ? String(resolvedTmdbId) : null,
-      title,
-      logo,
-      background: bg,
-      poster: m.poster || preview.poster || '',
-      episode: defaultEpisodeInfo,
-      videos,
-      resumePositionSecs: resumeSecs,
-    });
-  });
-
   const bodyWrap = document.getElementById('detail-body-wrapper');
   // Cada seção é montada separada e depois ordenada conforme Ajustes → Layout →
   // Tela de detalhes (igual ao MetaScreenSectionKey/MetaScreenSettings do NuvioMobile).
   const detailBlocks = {};
+  if (isMobileDetail) {
+    detailBlocks.actions = `<section class="detail-mobile-actions-block">${actionsRowHtml}</section>`;
+    detailBlocks.overview = `<section class="detail-mobile-overview-block">${factsRowHtml}${creditsHtml}${synopsisHtml}</section>`;
+  }
   if (seasons.length > 0) {
     const defaultSeason = seasons.find((s) => s > 0) ?? seasons[0];
     detailBlocks.episodes = `
@@ -4042,6 +4013,126 @@ function renderDetailsScreen(preview, meta) {
   bodyWrap.innerHTML = typeof orderedDetailHtml === 'function'
     ? orderedDetailHtml(detailBlocks)
     : Object.values(detailBlocks).join('');
+
+  // Conecta sinopse e ações tanto no herói (desktop) quanto no corpo (celular/Android)
+  const detailsTabRoot = document.getElementById('tab-details');
+  const synopsisEl = document.getElementById('detail-synopsis');
+  const toggleSynopsisBtn = document.getElementById('btn-toggle-synopsis');
+  if (synopsisEl && toggleSynopsisBtn) {
+    requestAnimationFrame(() => {
+      if (synopsisEl.scrollHeight <= synopsisEl.clientHeight + 2) {
+        toggleSynopsisBtn.hidden = true;
+      }
+    });
+  }
+  if (typeof detailSectionEnabled === 'function') {
+    if (!detailSectionEnabled('actions')) {
+      detailsTabRoot?.querySelector('.detail-actions-row')?.style.setProperty('display', 'none');
+    }
+    if (!detailSectionEnabled('overview')) {
+      detailsTabRoot?.querySelector('#detail-synopsis')?.style.setProperty('display', 'none');
+      detailsTabRoot?.querySelector('#btn-toggle-synopsis')?.style.setProperty('display', 'none');
+    }
+  }
+  const moreToggle = document.getElementById('btn-detail-more');
+  moreToggle?.addEventListener('click', () => {
+    const row = moreToggle.closest('.detail-actions-row');
+    if (!row) return;
+    const expanded = row.classList.toggle('expanded');
+    moreToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  });
+  toggleSynopsisBtn?.addEventListener('click', (e) => {
+    const p = document.getElementById('detail-synopsis');
+    if (!p) return;
+    const btn = e.currentTarget;
+    const wasClamped = p.classList.contains('clamped');
+    const startHeight = p.getBoundingClientRect().height;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    p.style.maxHeight = 'none';
+    p.classList.toggle('clamped', !wasClamped);
+    const endHeight = p.getBoundingClientRect().height;
+    if (reduceMotion) {
+      p.style.maxHeight = '';
+    } else {
+      p.style.maxHeight = `${startHeight}px`;
+      p.style.transition = 'max-height 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+      void p.offsetHeight;
+      p.style.maxHeight = `${endHeight}px`;
+      const clear = () => {
+        p.style.maxHeight = wasClamped ? `${endHeight}px` : '';
+        p.style.transition = '';
+        p.removeEventListener('transitionend', clear);
+      };
+      p.addEventListener('transitionend', clear);
+    }
+    btn.textContent = isMobileDetail
+      ? (wasClamped ? 'Mostrar menos ▴' : 'Mostrar mais ▾')
+      : (wasClamped ? 'Ver menos' : 'Ver mais');
+  });
+  document.getElementById('btn-detail-shuffle')?.addEventListener('click', () => {
+    const pool = videos.filter((v) => (v.season ?? 1) > 0);
+    const list = pool.length ? pool : videos;
+    const picked = list[Math.floor(Math.random() * list.length)];
+    if (!picked) return;
+    openStreamsScreen({
+      mediaType: preview.type,
+      videoId: picked.id || preview.id,
+      contentId: preview.id,
+      tmdbId: resolvedTmdbId ? String(resolvedTmdbId) : null,
+      title,
+      logo,
+      background: bg,
+      poster: m.poster || preview.poster || '',
+      episode: picked,
+      videos,
+      resumePositionSecs: 0,
+    });
+  });
+  document.getElementById('btn-detail-trailer')?.addEventListener('click', () => {
+    const tr = trailers[0];
+    if (tr?.url) invoke('open_external_url', { url: tr.url }).catch((e) => showToast(String(e)));
+  });
+  document.getElementById('btn-detail-library')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const saved = await toggleItemLibrary({
+      id: preview.id,
+      type: preview.type,
+      name: title,
+      poster: m.poster || preview.poster || '',
+      banner: bg,
+      logo,
+      description: desc,
+      release_info: release,
+      imdb_rating: imdb,
+    });
+    btn.classList.toggle('active', saved);
+    btn.innerHTML = saved ? '&#10003;' : '+';
+    if (floatingLibBtn) {
+      floatingLibBtn.classList.toggle('active', saved);
+      floatingLibBtn.innerHTML = saved ? '&#10003;' : '+';
+    }
+  });
+  document.getElementById('btn-detail-watched')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const watched = await toggleItemWatched(preview.id, preview.type, title, null, null);
+    btn.classList.toggle('active', watched);
+    refreshPosterWatchedBadges();
+  });
+  document.getElementById('btn-detail-play')?.addEventListener('click', () => {
+    openStreamsScreen({
+      mediaType: preview.type,
+      videoId: defaultPlayId,
+      contentId: preview.id,
+      tmdbId: resolvedTmdbId ? String(resolvedTmdbId) : null,
+      title,
+      logo,
+      background: bg,
+      poster: m.poster || preview.poster || '',
+      episode: defaultEpisodeInfo,
+      videos,
+      resumePositionSecs: resumeSecs,
+    });
+  });
 
   // Alterna Temporadas entre pôsteres e texto (SeasonViewMode do Nuvio Mobile)
   const seasonViewToggle = document.getElementById('btn-season-view-toggle');
@@ -4577,46 +4668,79 @@ function renderStreamsView(ctx, stillSearching) {
       </div>`).join('')
     : '');
 
-  // Áudio de outra fonte: vídeo de um provedor + áudio pt-BR de outro (mpv `audio-add`).
+  const formatAudioOptionLabel = (group, stream) => {
+    const head = ((stream.name || stream.title || '').split('\n')[0] || '').trim();
+    const sub = ((stream.description || stream.title || '').split('\n').find((line) => line.trim() && line.trim() !== head) || '').trim();
+    const raw = `[${group.addon_name}] ${head || sub || 'Stream'}${sub && head && !head.includes(sub) ? ` • ${sub}` : ''}`;
+    return raw.length > 68 ? `${raw.slice(0, 65)}...` : raw;
+  };
+
   const audioSourceEl = document.getElementById('streams-audio-source');
   const audioSelect = document.getElementById('streams-audio-source-select');
+  const audioClearBtn = document.getElementById('btn-streams-audio-clear');
+  const syncAudioSourceUi = () => {
+    const hasCustom = Boolean(ctx.audioSourceUrl);
+    audioSourceEl?.classList.toggle('has-custom-audio', hasCustom);
+    audioClearBtn?.classList.toggle('hidden', !hasCustom);
+  };
   if (audioSourceEl && audioSelect) {
-    const audioOptions = flatStreams
-      .map((entry) => entry.stream)
-      .filter((stream) => stream.url)
-      .map((stream) => ({
-        url: stream.url,
-        label: ((stream.name || stream.title || 'stream').split('\n')[0] || 'stream').trim(),
-      }));
-    // Recurso de desktop (mpv `audio-add`): não aparece no celular.
-    const canDualAudio = audioOptions.length > 1 && !isAndroidWebView() && !isMobileLayout();
+    const seenUrls = new Set();
+    const audioOptions = [];
+    for (const group of streamGroups) {
+      for (const stream of group.streams || []) {
+        if (!stream.url || seenUrls.has(stream.url)) continue;
+        seenUrls.add(stream.url);
+        audioOptions.push({ url: stream.url, label: formatAudioOptionLabel(group, stream) });
+      }
+    }
+    // Recurso de desktop (`libmpv` audio-add / `--audio-file`): oculto no WebView Android.
+    const canDualAudio = audioOptions.length > 1 && !isAndroidWebView();
     audioSourceEl.classList.toggle('hidden', !canDualAudio);
     if (canDualAudio) {
+      upgradeNuvioChipSelect(audioSelect);
       const chosen = ctx.audioSourceUrl && audioOptions.some((option) => option.url === ctx.audioSourceUrl)
         ? ctx.audioSourceUrl
         : '';
-      audioSelect.innerHTML = [
-        '<option value="">Áudio da própria stream</option>',
-        ...audioOptions.map((option) => `<option value="${esc(option.url)}">${esc(option.label)}</option>`),
-      ].join('');
-      audioSelect.value = chosen;
+      const nextSig = audioOptions.map((o) => `${o.url}\t${o.label}`).join('\n');
+      if (audioSelect.dataset.optionsSig !== nextSig) {
+        audioSelect.dataset.optionsSig = nextSig;
+        audioSelect.innerHTML = [
+          '<option value="">Áudio da própria stream</option>',
+          ...audioOptions.map((option) => `<option value="${esc(option.url)}">${esc(option.label)}</option>`),
+        ].join('');
+      }
+      if (audioSelect.value !== chosen) audioSelect.value = chosen;
       ctx.audioSourceUrl = chosen;
+      syncAudioSourceUi();
       audioSelect.onchange = () => {
         ctx.audioSourceUrl = audioSelect.value;
+        syncAudioSourceUi();
         showToast(audioSelect.value
-          ? 'O player vai usar o áudio dessa fonte com o vídeo escolhido.'
+          ? 'Áudio separado ativo. Agora clique no vídeo que deseja assistir.'
           : 'Áudio volta a ser o da stream escolhida.');
       };
+      if (audioClearBtn) {
+        audioClearBtn.onclick = () => {
+          ctx.audioSourceUrl = '';
+          audioSelect.value = '';
+          syncAudioSourceUi();
+          showToast('Áudio volta a ser o da stream escolhida.');
+        };
+      }
     } else {
+      delete audioSelect.dataset.optionsSig;
       audioSelect.innerHTML = '';
       audioSelect.onchange = null;
+      if (audioClearBtn) audioClearBtn.onclick = null;
       ctx.audioSourceUrl = '';
+      syncAudioSourceUi();
     }
   }
 
   const playEntry = (s, g, url, headers, epSubtitle, forceExternal) => {
+    const extraAudio = ctx.audioSourceUrl && ctx.audioSourceUrl !== url ? ctx.audioSourceUrl : null;
     if (forceExternal) {
-      launchConnectedExternal(url, headers, s, ctx, ctx.audioSourceUrl && ctx.audioSourceUrl !== url ? ctx.audioSourceUrl : null)
+      launchConnectedExternal(url, headers, s, ctx, extraAudio)
         .catch((err) => showToast(String(err)));
       return;
     }
@@ -4646,7 +4770,7 @@ function renderStreamsView(ctx, stillSearching) {
       addonId: g.addon_id,
       startSecs: ctx.resumePositionSecs || 0,
       videos: ctx.videos || [],
-      audioUrl: ctx.audioSourceUrl && ctx.audioSourceUrl !== url ? ctx.audioSourceUrl : null,
+      audioUrl: extraAudio,
     });
   };
 
@@ -4672,14 +4796,17 @@ function renderStreamsView(ctx, stillSearching) {
       const icoCopy = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2m0 16H8V7h11z"/></svg>';
       const icoExt = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M14 3v2h3.59l-9.83 9.83l1.41 1.41L19 6.41V10h2V3m-2 16H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2z"/></svg>';
       const icoInt = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>';
+      const icoAudio = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 3a9 9 0 0 0-9 9v7c0 1.1.9 2 2 2h3v-7H5v-2a7 7 0 0 1 14 0v2h-3v7h3c1.1 0 2-.9 2-2v-7a9 9 0 0 0-9-9"/></svg>';
+      const canSetAudio = !isAndroidWebView() && Boolean(s.url);
       popup.innerHTML = `
         <button type="button" class="stream-action-row" data-sa="copy">${icoCopy}<span>Copiar link</span></button>
         <button type="button" class="stream-action-row" data-sa="internal">${icoInt}<span>Abrir em player interno</span></button>
         <button type="button" class="stream-action-row" data-sa="external">${icoExt}<span>Abrir em player externo</span></button>
+        ${canSetAudio ? `<button type="button" class="stream-action-row" data-sa="audio">${icoAudio}<span>Usar como áudio separado</span></button>` : ''}
       `;
       popup.classList.remove('hidden');
       const pw = popup.offsetWidth || 244;
-      const ph = popup.offsetHeight || 126;
+      const ph = popup.offsetHeight || 164;
       const left = Math.max(8, Math.min(e.clientX, window.innerWidth - pw - 8));
       const top = Math.max(8, Math.min(e.clientY, window.innerHeight - ph - 8));
       popup.style.left = `${left}px`;
@@ -4698,6 +4825,16 @@ function renderStreamsView(ctx, stillSearching) {
         closeStreamActionsPopup();
         playEntry(s, g, url, headers, epSubtitle, true);
       };
+      const audioAction = popup.querySelector('[data-sa="audio"]');
+      if (audioAction) {
+        audioAction.onclick = () => {
+          closeStreamActionsPopup();
+          ctx.audioSourceUrl = s.url;
+          if (audioSelect) audioSelect.value = s.url;
+          syncAudioSourceUi();
+          showToast('Áudio separado definido. Agora clique no vídeo para assistir.');
+        };
+      }
     });
   });
 }
@@ -8216,7 +8353,7 @@ const libraryCloudState = {
 };
 
 function isLibraryMobileMode() {
-  return isMobileLayout() || (appSettings?.library_style || 'mobile') !== 'classic';
+  return (appSettings?.library_style || 'mobile') !== 'classic';
 }
 
 function syncLibraryStyleUi() {
@@ -10761,7 +10898,9 @@ function upgradeNuvioChipSelect(selectEl) {
   trigger.insertAdjacentHTML('beforeend', NV_DROPDOWN_CHEVRON);
 
   const menu = document.createElement('div');
-  menu.className = 'nv-dropdown-menu hidden';
+  menu.className = selectEl.classList.contains('streams-audio-chip-select')
+    ? 'nv-dropdown-menu is-wide-menu hidden'
+    : 'nv-dropdown-menu hidden';
   menu.setAttribute('role', 'listbox');
 
   selectEl.insertAdjacentElement('afterend', wrap);
@@ -11055,7 +11194,11 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
         : 'Busca';
     }
     if (header) {
-      header.classList.toggle('is-visible', Boolean(onDetails) && y > 140);
+      const heroH = document.querySelector('#tab-details .detail-hero')?.offsetHeight || 250;
+      const threshold = document.getElementById('tab-details')?.classList.contains('is-mobile-detail')
+        ? Math.max(140, heroH - 96)
+        : 140;
+      header.classList.toggle('is-visible', Boolean(onDetails) && y > threshold);
     }
 
     if (!isMobileLayout()) {

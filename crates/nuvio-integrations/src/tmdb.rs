@@ -189,14 +189,30 @@ impl TmdbClient {
     }
 
     async fn get_resource(&self, path: &str, append: &str) -> Result<Value> {
+        let mut query = vec![
+            ("api_key", self.api_key.clone()),
+            ("language", self.language.clone()),
+            ("append_to_response", append.to_string()),
+        ];
+        if append.split(',').any(|p| p.trim() == "images") {
+            let base = self
+                .language
+                .split(['-', '_'])
+                .next()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("en");
+            let langs = if base.eq_ignore_ascii_case("en") {
+                "en,null".to_string()
+            } else {
+                format!("{base},en,null")
+            };
+            query.push(("include_image_language", langs));
+        }
         let resp = self
             .http
             .get(format!("{TMDB_BASE_URL}/{path}"))
-            .query(&[
-                ("api_key", self.api_key.as_str()),
-                ("language", self.language.as_str()),
-                ("append_to_response", append),
-            ])
+            .query(&query)
             .send()
             .await?;
         let status = resp.status();

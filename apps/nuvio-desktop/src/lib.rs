@@ -2255,7 +2255,7 @@ fn save_followed_people(
 
 // --- LIBRARY, WATCHED & WATCH PROGRESS SYNC ---
 #[tauri::command]
-fn toggle_library_item(state: State<'_, AppState>, item: Value) -> Result<bool, String> {
+async fn toggle_library_item(state: State<'_, AppState>, item: Value) -> Result<bool, String> {
     let id = item
         .get("content_id")
         .or_else(|| item.get("id"))
@@ -2288,15 +2288,16 @@ fn toggle_library_item(state: State<'_, AppState>, item: Value) -> Result<bool, 
     if let (Some(client), Some(session)) = (current_supabase(&state), load_session_inner(&state.kv))
     {
         let pid = active_profile_idx(&state.kv);
-        tauri::async_runtime::spawn(async move {
-            client.import_session(session);
+        client.import_session(session);
+        let sync_fut = async move {
             if exists {
                 let key = serde_json::json!({ "content_id": id, "content_type": ctype });
                 let _ = client.delete_library_items(pid, &[key]).await;
             } else {
                 let _ = client.push_library_items(pid, &[item]).await;
             }
-        });
+        };
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(6), sync_fut).await;
     }
     Ok(!exists)
 }
@@ -2369,7 +2370,7 @@ async fn list_watched_keys(state: State<'_, AppState>) -> Result<Vec<String>, St
 }
 
 #[tauri::command]
-fn toggle_watched_item(
+async fn toggle_watched_item(
     state: State<'_, AppState>,
     content_id: String,
     content_type: String,
@@ -2394,8 +2395,8 @@ fn toggle_watched_item(
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
-        tauri::async_runtime::spawn(async move {
-            client.import_session(session);
+        client.import_session(session);
+        let sync_fut = async move {
             if was_watched {
                 let del = serde_json::json!({
                     "content_id": content_id,
@@ -2414,7 +2415,8 @@ fn toggle_watched_item(
                 };
                 let _ = client.push_watched_items(pid, &[row]).await;
             }
-        });
+        };
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(6), sync_fut).await;
     }
     Ok(!was_watched)
 }

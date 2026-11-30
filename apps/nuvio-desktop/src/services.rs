@@ -142,6 +142,25 @@ impl Services {
                 meta["externalRatings"] = self.ratings(&rows);
             }
         }
+        if meta["ageRating"]
+            .as_str()
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            let fallback_cert = [
+                meta["app_extras"]["certificationLocal"].as_str(),
+                meta["app_extras"]["certification"].as_str(),
+                meta["certification"].as_str(),
+                meta["rated"].as_str(),
+                meta["mpaa"].as_str(),
+            ]
+            .into_iter()
+            .flatten()
+            .map(str::trim)
+            .find(|s| !s.is_empty());
+            if let Some(cert) = fallback_cert {
+                meta["ageRating"] = json!(cert);
+            }
+        }
     }
 
     fn ratings(&self, rows: &[Value]) -> Value {
@@ -199,10 +218,7 @@ impl Services {
                     meta[dst] = json!(url);
                 }
             }
-            if let Some(logo) = data["images"]["logos"]
-                .get(0)
-                .and_then(|l| image(&l["file_path"], "w500"))
-            {
+            if let Some(logo) = select_best_tmdb_logo(&data["images"]["logos"], &self.tmdb_language) {
                 meta["logo"] = json!(logo);
             }
         }
@@ -433,6 +449,40 @@ fn select_age_rating(data: &Value, kind: &str, language: &str) -> Option<String>
         .filter_map(|d| d["certification"].as_str().map(str::trim))
         .find(|s| !s.is_empty())
         .map(str::to_string)
+}
+
+fn select_best_tmdb_logo(logos: &Value, language: &str) -> Option<String> {
+    let entries = logos.as_array()?;
+    let base = language
+        .split(['-', '_'])
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("en");
+
+    let pick = |lang_filter: Option<&str>, allow_svg: bool| -> Option<String> {
+        entries.iter().find_map(|entry| {
+            let path = entry["file_path"].as_str()?.trim();
+            if path.is_empty() || (!allow_svg && path.to_ascii_lowercase().ends_with(".svg")) {
+                return None;
+            }
+            let lang = entry["iso_639_1"].as_str().map(str::trim);
+            let matches = match lang_filter {
+                Some(target) => lang.is_some_and(|l| l.eq_ignore_ascii_case(target)),
+                None => lang.is_none() || lang == Some(""),
+            };
+            if matches {
+                image(&entry["file_path"], "w500")
+            } else {
+                None
+            }
+        })
+    };
+
+    pick(Some(base), false)
+        .or_else(|| pick(Some("en"), false))
+        .or_else(|| pick(None, false))
+        .or_else(|| entries.iter().find_map(|e| image(&e["file_path"], "w500")))
 }
 
 fn build_companies(items: &Value) -> Vec<Value> {
