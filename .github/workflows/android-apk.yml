@@ -139,7 +139,7 @@ jobs:
           cat > "$PATHS_XML" <<'XML'
           <?xml version="1.0" encoding="utf-8"?>
           <paths>
-              <cache-path name="nuvio_updates" path="updates/" />
+              <cache-path name="nuvio_updates" path="." />
           </paths>
           XML
           python3 - "$MANIFEST" <<'PY'
@@ -291,6 +291,7 @@ jobs:
             PASS="${KEYSTORE_PASS}"
             ALIAS="${KEY_ALIAS:-nuvio}"
           else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 nao configurado — usando keystore temporario aleatorio. Atualizacoes sobre APKs anteriores exigirao desinstalacao ate configurar uma chave fixa nos Secrets."
             keytool -genkey -v -keystore /tmp/ci-debug.keystore -storepass android -alias nuvioci -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Nuvio,O=Nuvio,C=BR"
             KS="/tmp/ci-debug.keystore"
             PASS="android"

@@ -1809,9 +1809,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus-ring); }
 .detail-actions-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 12px;
   margin-top: 24px;
+  width: 100%;
   max-width: 520px;
 }
 /* Header flutuante dos detalhes: só no celular (ver @media max-width:760px) */
@@ -1849,7 +1850,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus-ring); }
   border: none;
   border-radius: 999px;
   height: 54px;
-  padding: 0 28px;
+  padding: 0 24px;
   font-size: 15px;
   font-weight: 700;
   display: inline-flex;
@@ -1858,7 +1859,16 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus-ring); }
   gap: 8px;
   cursor: pointer;
   font-family: inherit;
-  flex: 1 1 200px;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  transition: flex-basis 0.24s cubic-bezier(0.22, 1, 0.36, 1), padding 0.2s, background 0.16s, transform 0.16s;
+}
+.detail-play-btn span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .detail-play-btn:hover { background: #FFFFFF; transform: scale(1.02); }
 .detail-circle-action {
@@ -6011,14 +6021,39 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
   .detail-fact-year { font-size: 17px; }
   .detail-credit-lines { align-items: center; text-align: center; }
   .detail-credit-line { font-size: 13.5px; }
-  .detail-actions-row { flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 16px; }
-  /* Botão grande branco como no Nuvio Mobile, com as ações circulares ao lado */
+  .detail-actions-row {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 10px;
+    margin-top: 16px;
+    width: 100%;
+    max-width: 420px;
+  }
+  /* Botão grande branco como no Nuvio Mobile; ao abrir "⋯" na mesma linha, ele encolhe. */
   .detail-play-btn {
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    min-width: 0;
     justify-content: center;
-    min-height: 54px;
+    height: 52px;
+    min-height: 52px;
     padding: 0 18px;
-    font-size: 15.5px;
+    font-size: 15px;
+  }
+  .detail-circle-action {
+    width: 52px;
+    height: 52px;
+  }
+  .detail-actions-row.expanded {
+    gap: 6px;
+  }
+  .detail-actions-row.expanded .detail-play-btn {
+    padding: 0 12px;
+    font-size: 13.5px;
+    gap: 5px;
+  }
+  .detail-actions-row.expanded .detail-circle-action {
+    width: 42px;
+    height: 42px;
   }
   .detail-info-row { flex-direction: column; align-items: flex-start; gap: 4px; }
   .detail-info-label { width: auto; font-size: 12.5px; }
@@ -6155,21 +6190,18 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
     text-overflow: ellipsis;
   }
 
-  /* Ações extras atrás do "⋯" (52-54dp como o DetailActionButtons) */
+  /* Ações extras atrás do "⋯" na mesma linha (encolhendo o botão Assistir como no DetailActionButtons.kt) */
   .detail-more-toggle {
     display: grid;
-    width: 54px;
-    height: 54px;
     font-size: 20px;
     line-height: 1;
   }
   .detail-more-actions { display: none; }
   .detail-actions-row.expanded .detail-more-actions {
     display: flex;
-    order: 3;
-    flex: 1 1 100%;
-    justify-content: center;
-    gap: 10px;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 6px;
   }
 
   /* Elenco: 80dp de avatar / 92dp por item (DetailCastSection no celular) */
