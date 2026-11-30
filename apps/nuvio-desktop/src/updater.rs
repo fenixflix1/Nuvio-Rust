@@ -104,6 +104,45 @@ fn is_newer_version(current: &str, candidate: &str) -> bool {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn is_msi_installed() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let Some(dir) = exe.parent() else {
+        return false;
+    };
+    let path_lower = dir.to_string_lossy().to_ascii_lowercase();
+    dir.join("libmpv-2.dll").exists()
+        || path_lower.contains("\\program files\\")
+        || path_lower.contains("\\program files (x86)\\")
+}
+
+fn select_windows_asset<'a>(assets: &'a [GitHubAsset], prefer_msi: bool) -> Option<&'a GitHubAsset> {
+    if prefer_msi {
+        let msis: Vec<&GitHubAsset> = assets
+            .iter()
+            .filter(|a| a.name.to_ascii_lowercase().ends_with(".msi"))
+            .collect();
+        if let Some(msi) = msis
+            .iter()
+            .copied()
+            .find(|a| a.name.eq_ignore_ascii_case("NuvioDesktop-Rust-x64.msi"))
+            .or_else(|| msis.first().copied())
+        {
+            return Some(msi);
+        }
+    }
+    let exes: Vec<&GitHubAsset> = assets
+        .iter()
+        .filter(|a| a.name.to_ascii_lowercase().ends_with(".exe"))
+        .collect();
+    exes.iter()
+        .copied()
+        .find(|a| a.name.eq_ignore_ascii_case("NuvioDesktop-Rust.exe"))
+        .or_else(|| exes.first().copied())
+}
+
 fn select_platform_asset<'a>(
     assets: &'a [GitHubAsset],
     os: &str,
@@ -133,14 +172,11 @@ fn select_platform_asset<'a>(
             }
         }
         "windows" => {
-            let exes: Vec<&GitHubAsset> = assets
-                .iter()
-                .filter(|a| a.name.to_ascii_lowercase().ends_with(".exe"))
-                .collect();
-            exes.iter()
-                .copied()
-                .find(|a| a.name.eq_ignore_ascii_case("NuvioDesktop-Rust.exe"))
-                .or_else(|| exes.first().copied())
+            #[cfg(target_os = "windows")]
+            let prefer_msi = is_msi_installed();
+            #[cfg(not(target_os = "windows"))]
+            let prefer_msi = false;
+            select_windows_asset(assets, prefer_msi)
         }
         "android" => {
             let apks: Vec<&GitHubAsset> = assets
@@ -215,6 +251,8 @@ fn is_allowed_download_url(raw: &str) -> bool {
         || lower.starts_with("https://release-assets.githubusercontent.com/")
 }
 
+const MSI_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+
 fn validate_downloaded_binary(head: &[u8], total_len: u64, os: &str) -> Result<(), String> {
     if total_len < MIN_BINARY_BYTES {
         return Err(format!(
@@ -225,8 +263,8 @@ fn validate_downloaded_binary(head: &[u8], total_len: u64, os: &str) -> Result<(
         "linux" if !head.starts_with(b"\x7fELF") => {
             return Err("O arquivo baixado não é um AppImage ELF válido.".to_string());
         }
-        "windows" if !head.starts_with(b"MZ") => {
-            return Err("O arquivo baixado não é um executável Windows válido.".to_string());
+        "windows" if !(head.starts_with(b"MZ") || head.starts_with(&MSI_MAGIC)) => {
+            return Err("O arquivo baixado não é um executável ou MSI Windows válido.".to_string());
         }
         "android" if !head.starts_with(b"PK\x03\x04") => {
             return Err("O arquivo baixado não é um APK válido.".to_string());
@@ -456,9 +494,22 @@ pub async fn download_and_install_update(
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+        let updates_dir = cache_dir.join("updates");
+        if asset_url.to_ascii_lowercase().contains(".msi") {
+            let msi_path = updates_dir.join(format!("NuvioDesktop-Rust.{}.msi", std::process::id()));
+            if let Err(err) = download_update_to(app, asset_url, &msi_path, expected_size).await {
+                let _ = std::fs::remove_file(&msi_path);
+                return Err(err);
+            }
+            Command::new("msiexec.exe")
+                .args(["/i", &msi_path.to_string_lossy(), "/passive", "/norestart"])
+                .spawn()
+                .map_err(|e| format!("Falha ao abrir instalador MSI: {e}"))?;
+            return Ok(());
+        }
+
         let current_exe =
             std::env::current_exe().map_err(|e| format!("Falha ao localizar executável: {e}"))?;
-        let updates_dir = cache_dir.join("updates");
         let new_exe = updates_dir.join(format!("NuvioDesktop-Rust.{}.new.exe", std::process::id()));
 
         if let Err(err) = download_update_to(app, asset_url, &new_exe, expected_size).await {
@@ -546,8 +597,9 @@ pub async fn download_and_install_update(
 #[cfg(test)]
 mod tests {
     use super::{
-        GitHubAsset, cached_android_apk_matches, is_allowed_download_url, is_newer_version,
-        parse_semver, select_platform_asset, validate_downloaded_binary,
+        GitHubAsset, MSI_MAGIC, cached_android_apk_matches, is_allowed_download_url,
+        is_newer_version, parse_semver, select_platform_asset, select_windows_asset,
+        validate_downloaded_binary,
     };
 
     #[test]
@@ -571,6 +623,11 @@ mod tests {
                 size: 12_000_000,
             },
             GitHubAsset {
+                name: "NuvioDesktop-Rust-x64.msi".to_string(),
+                browser_download_url: "https://github.com/fenixflix1/Nuvio-Rust/releases/download/v0.0.5/NuvioDesktop-Rust-x64.msi".to_string(),
+                size: 24_000_000,
+            },
+            GitHubAsset {
                 name: "NuvioDesktop-Rust-x86_64.AppImage".to_string(),
                 browser_download_url: "https://github.com/fenixflix1/Nuvio-Rust/releases/download/v0.0.5/NuvioDesktop-Rust-x86_64.AppImage".to_string(),
                 size: 40_000_000,
@@ -582,8 +639,12 @@ mod tests {
             Some("NuvioDesktop-Rust-x86_64.AppImage")
         );
         assert_eq!(
-            select_platform_asset(&assets, "windows", "x86_64").map(|a| a.name.as_str()),
+            select_windows_asset(&assets, false).map(|a| a.name.as_str()),
             Some("NuvioDesktop-Rust.exe")
+        );
+        assert_eq!(
+            select_windows_asset(&assets, true).map(|a| a.name.as_str()),
+            Some("NuvioDesktop-Rust-x64.msi")
         );
     }
 
@@ -598,6 +659,7 @@ mod tests {
         assert!(validate_downloaded_binary(b"\x7fELF\x02\x01", 2_000_000, "linux").is_ok());
         assert!(validate_downloaded_binary(b"<html>404", 2_000_000, "linux").is_err());
         assert!(validate_downloaded_binary(b"MZ\x90\x00", 2_000_000, "windows").is_ok());
+        assert!(validate_downloaded_binary(&MSI_MAGIC, 2_000_000, "windows").is_ok());
         assert!(validate_downloaded_binary(b"MZ\x90\x00", 128, "windows").is_err());
         assert!(validate_downloaded_binary(b"PK\x03\x04\x14", 2_000_000, "android").is_ok());
         assert!(validate_downloaded_binary(b"<html>404", 2_000_000, "android").is_err());

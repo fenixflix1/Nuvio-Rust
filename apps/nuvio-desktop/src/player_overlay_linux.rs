@@ -130,6 +130,20 @@ struct GtkApis {
     gdk_x11_window_set_frame_sync_enabled: unsafe extern "C" fn(*mut c_void, c_int),
 
     webkit_web_context_new_ephemeral: unsafe extern "C" fn() -> *mut c_void,
+    webkit_web_context_set_cache_model: Option<unsafe extern "C" fn(*mut c_void, c_int)>,
+    webkit_web_context_get_website_data_manager:
+        Option<unsafe extern "C" fn(*mut c_void) -> *mut c_void>,
+    webkit_memory_pressure_settings_new: Option<unsafe extern "C" fn() -> *mut c_void>,
+    webkit_memory_pressure_settings_set_memory_limit: Option<unsafe extern "C" fn(*mut c_void, c_uint)>,
+    webkit_memory_pressure_settings_set_strict_threshold:
+        Option<unsafe extern "C" fn(*mut c_void, c_double)>,
+    webkit_memory_pressure_settings_set_conservative_threshold:
+        Option<unsafe extern "C" fn(*mut c_void, c_double)>,
+    webkit_memory_pressure_settings_set_poll_interval:
+        Option<unsafe extern "C" fn(*mut c_void, c_double)>,
+    webkit_website_data_manager_set_memory_pressure_settings:
+        Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>,
+    webkit_memory_pressure_settings_free: Option<unsafe extern "C" fn(*mut c_void)>,
     webkit_web_view_new_with_context: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     webkit_web_view_get_user_content_manager: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     webkit_web_view_terminate_web_process: unsafe extern "C" fn(*mut c_void),
@@ -142,6 +156,8 @@ struct GtkApis {
         unsafe extern "C" fn(*mut c_void, c_int),
     webkit_settings_set_javascript_can_access_clipboard: unsafe extern "C" fn(*mut c_void, c_int),
     webkit_settings_set_hardware_acceleration_policy: unsafe extern "C" fn(*mut c_void, c_int),
+    webkit_settings_set_enable_page_cache: Option<unsafe extern "C" fn(*mut c_void, c_int)>,
+    webkit_settings_set_enable_webgl: Option<unsafe extern "C" fn(*mut c_void, c_int)>,
     webkit_web_view_load_uri: unsafe extern "C" fn(*mut c_void, *const c_char),
     webkit_web_view_evaluate_javascript: unsafe extern "C" fn(
         *mut c_void,
@@ -236,6 +252,10 @@ fn load_sym<T: Copy>(lib: &Library, name: &[u8]) -> Result<T, String> {
     }
 }
 
+fn load_opt_sym<T: Copy>(lib: &Library, name: &[u8]) -> Option<T> {
+    unsafe { lib.get::<T>(name).ok().map(|s| *s) }
+}
+
 fn gtk_apis() -> Result<&'static GtkApis, String> {
     static APIS: OnceLock<Result<GtkApis, String>> = OnceLock::new();
     let res = APIS.get_or_init(|| unsafe {
@@ -328,6 +348,42 @@ fn gtk_apis() -> Result<&'static GtkApis, String> {
                 &wk,
                 b"webkit_web_context_new_ephemeral\0",
             )?,
+            webkit_web_context_set_cache_model: load_opt_sym(
+                &wk,
+                b"webkit_web_context_set_cache_model\0",
+            ),
+            webkit_web_context_get_website_data_manager: load_opt_sym(
+                &wk,
+                b"webkit_web_context_get_website_data_manager\0",
+            ),
+            webkit_memory_pressure_settings_new: load_opt_sym(
+                &wk,
+                b"webkit_memory_pressure_settings_new\0",
+            ),
+            webkit_memory_pressure_settings_set_memory_limit: load_opt_sym(
+                &wk,
+                b"webkit_memory_pressure_settings_set_memory_limit\0",
+            ),
+            webkit_memory_pressure_settings_set_strict_threshold: load_opt_sym(
+                &wk,
+                b"webkit_memory_pressure_settings_set_strict_threshold\0",
+            ),
+            webkit_memory_pressure_settings_set_conservative_threshold: load_opt_sym(
+                &wk,
+                b"webkit_memory_pressure_settings_set_conservative_threshold\0",
+            ),
+            webkit_memory_pressure_settings_set_poll_interval: load_opt_sym(
+                &wk,
+                b"webkit_memory_pressure_settings_set_poll_interval\0",
+            ),
+            webkit_website_data_manager_set_memory_pressure_settings: load_opt_sym(
+                &wk,
+                b"webkit_website_data_manager_set_memory_pressure_settings\0",
+            ),
+            webkit_memory_pressure_settings_free: load_opt_sym(
+                &wk,
+                b"webkit_memory_pressure_settings_free\0",
+            ),
             webkit_web_view_new_with_context: load_sym(
                 &wk,
                 b"webkit_web_view_new_with_context\0",
@@ -365,6 +421,14 @@ fn gtk_apis() -> Result<&'static GtkApis, String> {
                 &wk,
                 b"webkit_settings_set_hardware_acceleration_policy\0",
             )?,
+            webkit_settings_set_enable_page_cache: load_opt_sym(
+                &wk,
+                b"webkit_settings_set_enable_page_cache\0",
+            ),
+            webkit_settings_set_enable_webgl: load_opt_sym(
+                &wk,
+                b"webkit_settings_set_enable_webgl\0",
+            ),
             webkit_web_view_load_uri: load_sym(&wk, b"webkit_web_view_load_uri\0")?,
             webkit_web_view_evaluate_javascript: load_sym(
                 &wk,
@@ -497,6 +561,10 @@ struct OverlayImpl {
     skip_shown: AtomicBool,
     next_ep_shown: AtomicBool,
     overlay_dirty_reported: AtomicBool,
+    dirty_seq: AtomicU64,
+    snapped_seq: AtomicU64,
+    idle_tick_div: AtomicU32,
+    last_snap_at: AtomicI64,
     overlay_async_at: AtomicI64,
 
     pending_controls_json: Mutex<Option<String>>,
@@ -559,6 +627,10 @@ impl LinuxOverlayHandle {
             skip_shown: AtomicBool::new(false),
             next_ep_shown: AtomicBool::new(false),
             overlay_dirty_reported: AtomicBool::new(false),
+            dirty_seq: AtomicU64::new(1),
+            snapped_seq: AtomicU64::new(0),
+            idle_tick_div: AtomicU32::new(0),
+            last_snap_at: AtomicI64::new(0),
             overlay_async_at: AtomicI64::new(0),
             pending_controls_json: Mutex::new(initial_controls_json),
             last_update_js: Mutex::new(String::new()),
@@ -696,6 +768,8 @@ unsafe fn eval_on_gtk(ov: &OverlayImpl, script: &str) {
 unsafe fn wake_snapshots(ov: &OverlayImpl) {
     ov.snap_still.store(0, Ordering::Relaxed);
     ov.snap_skip.store(0, Ordering::Relaxed);
+    ov.idle_tick_div.store(0, Ordering::Relaxed);
+    ov.dirty_seq.fetch_add(1, Ordering::Relaxed);
 }
 
 unsafe fn release_snapshots(ov: &mut OverlayImpl) {
@@ -756,6 +830,44 @@ unsafe extern "C" fn idle_create_overlay(data: *mut c_void) -> c_int {
         }
 
         let wk_ctx = (apis.webkit_web_context_new_ephemeral)();
+        if !wk_ctx.is_null() {
+            if let Some(set_cache) = apis.webkit_web_context_set_cache_model {
+                // WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER == 0: avoid retaining decoded overlay bitmaps.
+                set_cache(wk_ctx, 0);
+            }
+            if let (
+                Some(get_dm),
+                Some(mps_new),
+                Some(mps_limit),
+                Some(mps_strict),
+                Some(mps_cons),
+                Some(mps_poll),
+                Some(dm_set_mps),
+                Some(mps_free),
+            ) = (
+                apis.webkit_web_context_get_website_data_manager,
+                apis.webkit_memory_pressure_settings_new,
+                apis.webkit_memory_pressure_settings_set_memory_limit,
+                apis.webkit_memory_pressure_settings_set_strict_threshold,
+                apis.webkit_memory_pressure_settings_set_conservative_threshold,
+                apis.webkit_memory_pressure_settings_set_poll_interval,
+                apis.webkit_website_data_manager_set_memory_pressure_settings,
+                apis.webkit_memory_pressure_settings_free,
+            ) {
+                let dm = get_dm(wk_ctx);
+                if !dm.is_null() {
+                    let mps = mps_new();
+                    if !mps.is_null() {
+                        mps_limit(mps, 140);
+                        mps_strict(mps, 0.72);
+                        mps_cons(mps, 0.45);
+                        mps_poll(mps, 3.0);
+                        dm_set_mps(dm, mps);
+                        mps_free(mps);
+                    }
+                }
+            }
+        }
         let wv = (apis.webkit_web_view_new_with_context)(wk_ctx);
         if !wk_ctx.is_null() {
             (apis.g_object_unref)(wk_ctx);
@@ -807,6 +919,12 @@ unsafe extern "C" fn idle_create_overlay(data: *mut c_void) -> c_int {
             // Force software path strictly on this small overlay WebView so snapshot alpha stays
             // exact without disabling GPU DMABUF acceleration in the main catalog window.
             (apis.webkit_settings_set_hardware_acceleration_policy)(settings, 2);
+            if let Some(set_page_cache) = apis.webkit_settings_set_enable_page_cache {
+                set_page_cache(settings, 0);
+            }
+            if let Some(set_webgl) = apis.webkit_settings_set_enable_webgl {
+                set_webgl(settings, 0);
+            }
         }
 
         let sig_load = b"load-changed\0";
@@ -962,6 +1080,7 @@ unsafe extern "C" fn idle_flush_js(data: *mut c_void) -> c_int {
     for s in scripts {
         unsafe { eval_on_gtk(ov, &s) };
     }
+    ov.dirty_seq.fetch_add(1, Ordering::Relaxed);
     0
 }
 
@@ -1200,6 +1319,7 @@ unsafe extern "C" fn on_player_message(_ucm: *mut c_void, js: *mut c_void, data:
 struct SnapCtx {
     raw: usize,
     snap_gen: u32,
+    dirty_seq: u64,
 }
 
 unsafe extern "C" fn on_overlay_snapshot(
@@ -1265,6 +1385,7 @@ unsafe extern "C" fn on_overlay_snapshot(
                 std::slice::from_raw_parts((apis.cairo_image_surface_get_data)(surf), byte_len);
             if old_slice == new_slice {
                 (apis.cairo_surface_destroy)(surf);
+                ov.snapped_seq.fetch_max(ctx.dirty_seq, Ordering::Relaxed);
                 let still = ov.snap_still.fetch_add(1, Ordering::Relaxed).saturating_add(1);
                 if still >= 3 {
                     let cap = if ov.overlay_dirty_reported.load(Ordering::Relaxed) {
@@ -1281,6 +1402,7 @@ unsafe extern "C" fn on_overlay_snapshot(
 
         ov.snap_still.store(0, Ordering::Relaxed);
         ov.snap_skip.store(0, Ordering::Relaxed);
+        ov.snapped_seq.fetch_max(ctx.dirty_seq, Ordering::Relaxed);
 
         let issued = ov.shared.seq_issued.load(Ordering::Relaxed);
         let done = ov.shared.seq_done.load(Ordering::Relaxed);
@@ -1349,127 +1471,6 @@ unsafe extern "C" fn composite_tick(data: *mut c_void) -> c_int {
         if gw.is_null() {
             return 1;
         }
-        let gdpy = (apis.gdk_window_get_display)(gw);
-        let dpy = (apis.gdk_x11_display_get_xdisplay)(gdpy);
-        (apis.gdk_x11_display_error_trap_push)(gdpy);
-
-        // Keep overlay topmost in X stacking order for input without spamming XRaiseWindow.
-        let mut r0 = 0;
-        let mut p0 = 0;
-        let mut kids: *mut c_ulong = null_mut();
-        let mut nkids = 0;
-        let mut on_top = false;
-        if (apis.x_query_tree)(dpy, ov.host_xid, &mut r0, &mut p0, &mut kids, &mut nkids) != 0
-            && !kids.is_null()
-        {
-            if nkids > 0 {
-                let slice = std::slice::from_raw_parts(kids, nkids as usize);
-                on_top = slice.last().copied() == Some(ov.overlay_xid);
-            }
-            (apis.x_free)(kids.cast());
-        }
-        if !on_top {
-            (apis.x_raise_window)(dpy, ov.overlay_xid);
-        }
-
-        // Sync size AND screen position (handles ancestor window move on XWayland/X11).
-        let mut host_wa = std::mem::zeroed::<XWindowAttributes>();
-        let mut ov_wa = std::mem::zeroed::<XWindowAttributes>();
-        let got_attrs = (apis.x_get_window_attributes)(dpy, ov.host_xid, &mut host_wa) != 0
-            && (apis.x_get_window_attributes)(dpy, ov.overlay_xid, &mut ov_wa) != 0;
-
-        let root_win = (apis.x_default_root_window)(dpy);
-        let mut root_x = ov.last_root_x;
-        let mut root_y = ov.last_root_y;
-        let mut child_ret: c_ulong = 0;
-        let got_coords = (apis.x_translate_coordinates)(
-            dpy,
-            ov.host_xid,
-            root_win,
-            0,
-            0,
-            &mut root_x,
-            &mut root_y,
-            &mut child_ret,
-        ) != 0;
-
-        // X11 XQueryPointer wake: ensures mouse movement over the player always wakes hidden
-        // controls even if XWayland stops delivering MotionNotify after a window move.
-        let mut q_root: c_ulong = 0;
-        let mut q_child: c_ulong = 0;
-        let mut q_rx: c_int = 0;
-        let mut q_ry: c_int = 0;
-        let mut q_wx: c_int = -1;
-        let mut q_wy: c_int = -1;
-        let mut q_mask: c_uint = 0;
-        let got_ptr = (apis.x_query_pointer)(
-            dpy,
-            ov.host_xid,
-            &mut q_root,
-            &mut q_child,
-            &mut q_rx,
-            &mut q_ry,
-            &mut q_wx,
-            &mut q_wy,
-            &mut q_mask,
-        ) != 0;
-        (apis.gdk_x11_display_error_trap_pop_ignored)(gdpy);
-
-        let host_moved = got_coords && (root_x != ov.last_root_x || root_y != ov.last_root_y);
-        if host_moved {
-            ov.last_root_x = root_x;
-            ov.last_root_y = root_y;
-        }
-
-        if got_attrs
-            && host_wa.width > 0
-            && host_wa.height > 0
-            && (ov_wa.width != host_wa.width || ov_wa.height != host_wa.height || host_moved)
-        {
-            let scale = (apis.gdk_window_get_scale_factor)(gw).max(1);
-            let lw = host_wa.width / scale;
-            let lh = host_wa.height / scale;
-            (apis.gdk_window_move_resize)(gw, 0, 0, lw, lh);
-            (apis.gtk_window_resize)(ov.gtk_window, lw, lh);
-            let mut alloc = GdkRectangle {
-                x: 0,
-                y: 0,
-                width: lw,
-                height: lh,
-            };
-            (apis.gtk_widget_size_allocate)(ov.gtk_window, &mut alloc);
-            if ov_wa.width != host_wa.width || ov_wa.height != host_wa.height {
-                if ov.overlay_pushed.load(Ordering::Relaxed) {
-                    let c_rm = CString::new("overlay-remove").unwrap();
-                    let c_z = CString::new("0").unwrap();
-                    let cmd: [*const c_char; 3] = [c_rm.as_ptr(), c_z.as_ptr(), null()];
-                    (ov.mpv_cmd_sync)(ov.mpv_handle, cmd.as_ptr());
-                    ov.overlay_pushed.store(false, Ordering::Relaxed);
-                }
-                wake_snapshots(ov);
-            }
-        }
-
-        if got_ptr
-            && got_attrs
-            && q_wx >= 0
-            && q_wy >= 0
-            && q_wx < host_wa.width
-            && q_wy < host_wa.height
-            && (q_wx != ov.last_ptr_x || q_wy != ov.last_ptr_y)
-        {
-            let had_prev = ov.last_ptr_x >= 0;
-            ov.last_ptr_x = q_wx;
-            ov.last_ptr_y = q_wy;
-            if had_prev && !ov.overlay_active.load(Ordering::Relaxed) {
-                ov.overlay_active.store(true, Ordering::Relaxed);
-                ov.fade_ticks.store(0, Ordering::Relaxed);
-                set_cursor_hidden(ov, false);
-                wake_snapshots(ov);
-                (ov.on_event)("cursorActivity", 0.0);
-            }
-        }
-
         let active = ov.shared.loading.load(Ordering::Relaxed)
             || ov.shared.paused.load(Ordering::Relaxed)
             || ov.overlay_active.load(Ordering::Relaxed)
@@ -1478,25 +1479,183 @@ unsafe extern "C" fn composite_tick(data: *mut c_void) -> c_int {
             || ov.skip_shown.load(Ordering::Relaxed)
             || ov.next_ep_shown.load(Ordering::Relaxed);
 
-        if !active {
+        // When chrome is hidden during playback, skip XWayland geometry/pointer round-trips
+        // on 2 out of 3 ticks (~100 ms poll) and XQueryTree on 9 out of 10 ticks (~330 ms).
+        let div = ov.idle_tick_div.fetch_add(1, Ordering::Relaxed);
+        let run_x11_poll = active || ov.overlay_pushed.load(Ordering::Relaxed) || (div % 3 == 0);
+        if run_x11_poll {
+            let gdpy = (apis.gdk_window_get_display)(gw);
+            let dpy = (apis.gdk_x11_display_get_xdisplay)(gdpy);
+            (apis.gdk_x11_display_error_trap_push)(gdpy);
+
+            if active || (div % 10 == 0) {
+                // Keep overlay topmost in X stacking order for input without spamming XRaiseWindow.
+                let mut r0 = 0;
+                let mut p0 = 0;
+                let mut kids: *mut c_ulong = null_mut();
+                let mut nkids = 0;
+                let mut on_top = false;
+                if (apis.x_query_tree)(dpy, ov.host_xid, &mut r0, &mut p0, &mut kids, &mut nkids)
+                    != 0
+                    && !kids.is_null()
+                {
+                    if nkids > 0 {
+                        let slice = std::slice::from_raw_parts(kids, nkids as usize);
+                        on_top = slice.last().copied() == Some(ov.overlay_xid);
+                    }
+                    (apis.x_free)(kids.cast());
+                }
+                if !on_top {
+                    (apis.x_raise_window)(dpy, ov.overlay_xid);
+                }
+            }
+
+            // Sync size AND screen position (handles ancestor window move on XWayland/X11).
+            let mut host_wa = std::mem::zeroed::<XWindowAttributes>();
+            let mut ov_wa = std::mem::zeroed::<XWindowAttributes>();
+            let got_attrs = (apis.x_get_window_attributes)(dpy, ov.host_xid, &mut host_wa) != 0
+                && (apis.x_get_window_attributes)(dpy, ov.overlay_xid, &mut ov_wa) != 0;
+
+            let root_win = (apis.x_default_root_window)(dpy);
+            let mut root_x = ov.last_root_x;
+            let mut root_y = ov.last_root_y;
+            let mut child_ret: c_ulong = 0;
+            let got_coords = (apis.x_translate_coordinates)(
+                dpy,
+                ov.host_xid,
+                root_win,
+                0,
+                0,
+                &mut root_x,
+                &mut root_y,
+                &mut child_ret,
+            ) != 0;
+
+            // X11 XQueryPointer wake: ensures mouse movement over the player always wakes hidden
+            // controls even if XWayland stops delivering MotionNotify after a window move.
+            let mut q_root: c_ulong = 0;
+            let mut q_child: c_ulong = 0;
+            let mut q_rx: c_int = 0;
+            let mut q_ry: c_int = 0;
+            let mut q_wx: c_int = -1;
+            let mut q_wy: c_int = -1;
+            let mut q_mask: c_uint = 0;
+            let got_ptr = (apis.x_query_pointer)(
+                dpy,
+                ov.host_xid,
+                &mut q_root,
+                &mut q_child,
+                &mut q_rx,
+                &mut q_ry,
+                &mut q_wx,
+                &mut q_wy,
+                &mut q_mask,
+            ) != 0;
+            (apis.gdk_x11_display_error_trap_pop_ignored)(gdpy);
+
+            let host_moved =
+                got_coords && (root_x != ov.last_root_x || root_y != ov.last_root_y);
+            if host_moved {
+                ov.last_root_x = root_x;
+                ov.last_root_y = root_y;
+            }
+
+            if got_attrs
+                && host_wa.width > 0
+                && host_wa.height > 0
+                && (ov_wa.width != host_wa.width
+                    || ov_wa.height != host_wa.height
+                    || host_moved)
+            {
+                let scale = (apis.gdk_window_get_scale_factor)(gw).max(1);
+                let lw = host_wa.width / scale;
+                let lh = host_wa.height / scale;
+                (apis.gdk_window_move_resize)(gw, 0, 0, lw, lh);
+                (apis.gtk_window_resize)(ov.gtk_window, lw, lh);
+                let mut alloc = GdkRectangle {
+                    x: 0,
+                    y: 0,
+                    width: lw,
+                    height: lh,
+                };
+                (apis.gtk_widget_size_allocate)(ov.gtk_window, &mut alloc);
+                if ov_wa.width != host_wa.width || ov_wa.height != host_wa.height {
+                    if ov.overlay_pushed.load(Ordering::Relaxed) {
+                        let c_rm = CString::new("overlay-remove").unwrap();
+                        let c_z = CString::new("0").unwrap();
+                        let cmd: [*const c_char; 3] = [c_rm.as_ptr(), c_z.as_ptr(), null()];
+                        (ov.mpv_cmd_sync)(ov.mpv_handle, cmd.as_ptr());
+                        ov.overlay_pushed.store(false, Ordering::Relaxed);
+                        release_snapshots(ov);
+                    }
+                    wake_snapshots(ov);
+                }
+            }
+
+            if got_ptr
+                && got_attrs
+                && q_wx >= 0
+                && q_wy >= 0
+                && q_wx < host_wa.width
+                && q_wy < host_wa.height
+                && (q_wx != ov.last_ptr_x || q_wy != ov.last_ptr_y)
+            {
+                let had_prev = ov.last_ptr_x >= 0;
+                ov.last_ptr_x = q_wx;
+                ov.last_ptr_y = q_wy;
+                if had_prev && !ov.overlay_active.load(Ordering::Relaxed) {
+                    ov.overlay_active.store(true, Ordering::Relaxed);
+                    ov.fade_ticks.store(0, Ordering::Relaxed);
+                    set_cursor_hidden(ov, false);
+                    wake_snapshots(ov);
+                    (ov.on_event)("cursorActivity", 0.0);
+                }
+            }
+        }
+
+        let active_now = ov.shared.loading.load(Ordering::Relaxed)
+            || ov.shared.paused.load(Ordering::Relaxed)
+            || ov.overlay_active.load(Ordering::Relaxed)
+            || ov.fade_ticks.load(Ordering::Relaxed) > 0
+            || ov.toast_ticks.load(Ordering::Relaxed) > 0
+            || ov.skip_shown.load(Ordering::Relaxed)
+            || ov.next_ep_shown.load(Ordering::Relaxed);
+
+        if !active_now {
             if ov.overlay_pushed.load(Ordering::Relaxed) {
                 let c_rm = CString::new("overlay-remove").unwrap();
                 let c_z = CString::new("0").unwrap();
                 let cmd: [*const c_char; 3] = [c_rm.as_ptr(), c_z.as_ptr(), null()];
                 (ov.mpv_cmd_sync)(ov.mpv_handle, cmd.as_ptr());
                 ov.overlay_pushed.store(false, Ordering::Relaxed);
+                release_snapshots(ov);
+                ov.snapped_seq.store(0, Ordering::Relaxed);
             }
             return 1;
         }
 
-        if !ov.snap_in_flight.load(Ordering::Relaxed) && !ov.webview.is_null() {
+        let cur_dirty = ov.dirty_seq.load(Ordering::Relaxed);
+        let animating = ov.shared.loading.load(Ordering::Relaxed)
+            || ov.fade_ticks.load(Ordering::Relaxed) > 0
+            || ov.toast_ticks.load(Ordering::Relaxed) > 0;
+        let already_clean = ov.overlay_pushed.load(Ordering::Relaxed)
+            && ov.snapped_seq.load(Ordering::Relaxed) >= cur_dirty
+            && !animating;
+
+        if !already_clean && !ov.snap_in_flight.load(Ordering::Relaxed) && !ov.webview.is_null() {
             let cooldown = ov.snap_cooldown.load(Ordering::Relaxed);
             let skip = ov.snap_skip.load(Ordering::Relaxed);
+            let now_us = (apis.g_get_monotonic_time)();
+            let min_interval_us = if animating { 50_000 } else { 30_000 };
+            let interval_ok = !ov.overlay_pushed.load(Ordering::Relaxed)
+                || now_us - ov.last_snap_at.load(Ordering::Relaxed) >= min_interval_us;
+
             if cooldown > 0 {
                 ov.snap_cooldown.fetch_sub(1, Ordering::Relaxed);
             } else if skip > 0 {
                 ov.snap_skip.fetch_sub(1, Ordering::Relaxed);
-            } else {
+            } else if interval_ok {
+                ov.last_snap_at.store(now_us, Ordering::Relaxed);
                 ov.snap_in_flight.store(true, Ordering::Relaxed);
                 ov.snap_wait_ticks.store(0, Ordering::Relaxed);
                 if ov.snap_cancel.is_null() {
@@ -1505,6 +1664,7 @@ unsafe extern "C" fn composite_tick(data: *mut c_void) -> c_int {
                 let ctx = Box::into_raw(Box::new(SnapCtx {
                     raw,
                     snap_gen: ov.snap_gen.load(Ordering::Relaxed),
+                    dirty_seq: cur_dirty,
                 }));
                 (apis.webkit_web_view_get_snapshot)(
                     ov.webview,
@@ -1514,6 +1674,10 @@ unsafe extern "C" fn composite_tick(data: *mut c_void) -> c_int {
                     on_overlay_snapshot,
                     ctx.cast(),
                 );
+                let fc = (apis.gdk_window_get_frame_clock)(gw);
+                if !fc.is_null() {
+                    (apis.gdk_frame_clock_request_phase)(fc, GDK_FRAME_CLOCK_PHASE_UPDATE);
+                }
             }
         } else if ov.snap_in_flight.load(Ordering::Relaxed)
             && ov.snap_wait_ticks.fetch_add(1, Ordering::Relaxed) > 30
@@ -1527,11 +1691,6 @@ unsafe extern "C" fn composite_tick(data: *mut c_void) -> c_int {
             ov.snap_in_flight.store(false, Ordering::Relaxed);
             ov.snap_wait_ticks.store(0, Ordering::Relaxed);
             ov.snap_cooldown.store(15, Ordering::Relaxed);
-        }
-
-        let fc = (apis.gdk_window_get_frame_clock)(gw);
-        if !fc.is_null() {
-            (apis.gdk_frame_clock_request_phase)(fc, GDK_FRAME_CLOCK_PHASE_UPDATE);
         }
 
         let f = ov.fade_ticks.load(Ordering::Relaxed);

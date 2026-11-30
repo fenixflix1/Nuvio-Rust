@@ -5,6 +5,11 @@ on:
     branches: [main, master]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag da Release (ex: v0.1.1) para anexar os APKs manualmente"
+        required: false
+        default: ""
 
 jobs:
   build-android-apk:
@@ -17,7 +22,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build clang libclang-dev pkg-config libssl-dev
+          sudo apt-get install -y cmake ninja-build clang libclang-dev pkg-config libssl-dev python3-pil
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -50,6 +55,74 @@ jobs:
         run: |
           cargo tauri android init --ci
           cargo tauri icon icons/icon.png
+          python3 - <<'PY'
+          import os, re
+          from PIL import Image, ImageDraw
+
+          res_dir = "gen/android/app/src/main/res"
+          fg_src = Image.open("icons/android-foreground.png").convert("RGBA")
+
+          # Fundo escuro padrão Nuvio (#0D0D0D) e foreground dentro da safe zone (sem cortes)
+          values_dir = os.path.join(res_dir, "values")
+          os.makedirs(values_dir, exist_ok=True)
+          bg_color_xml = os.path.join(values_dir, "ic_launcher_background.xml")
+          colors_xml = os.path.join(values_dir, "colors.xml")
+          color_written_in_colors = False
+          if os.path.isfile(colors_xml):
+              with open(colors_xml, "r", encoding="utf-8") as f:
+                  ctext = f.read()
+              if 'name="ic_launcher_background"' in ctext:
+                  ctext = re.sub(
+                      r'(<color\s+name="ic_launcher_background"[^>]*>)[^<]*(</color>)',
+                      r"\g<1>#0D0D0D\2",
+                      ctext,
+                  )
+                  with open(colors_xml, "w", encoding="utf-8") as f:
+                      f.write(ctext)
+                  color_written_in_colors = True
+          if not color_written_in_colors:
+              with open(bg_color_xml, "w", encoding="utf-8") as f:
+                  f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0D0D0D</color>\n</resources>\n')
+
+          anydpi_dir = os.path.join(res_dir, "mipmap-anydpi-v26")
+          os.makedirs(anydpi_dir, exist_ok=True)
+          adaptive_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <background android:drawable="@color/ic_launcher_background" />\n'
+              '    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\n'
+              '</adaptive-icon>\n'
+          )
+          for fname in ("ic_launcher.xml", "ic_launcher_round.xml"):
+              with open(os.path.join(anydpi_dir, fname), "w", encoding="utf-8") as f:
+                  f.write(adaptive_xml)
+
+          bg_full = Image.new("RGBA", fg_src.size, (13, 13, 13, 255))
+          comp = Image.alpha_composite(bg_full, fg_src)
+          # Recorta a área central segura (66/108 = 61%) para os ícones legados mdpi..xxxhdpi
+          safe = comp.crop((199, 199, 825, 825))
+
+          densities = {
+              "mipmap-mdpi": (108, 48),
+              "mipmap-hdpi": (162, 72),
+              "mipmap-xhdpi": (216, 96),
+              "mipmap-xxhdpi": (324, 144),
+              "mipmap-xxxhdpi": (432, 192),
+          }
+          for folder, (fg_sz, leg_sz) in densities.items():
+              mdir = os.path.join(res_dir, folder)
+              os.makedirs(mdir, exist_ok=True)
+              fg_src.resize((fg_sz, fg_sz), Image.Resampling.LANCZOS).save(
+                  os.path.join(mdir, "ic_launcher_foreground.png"), "PNG"
+              )
+              sq = safe.resize((leg_sz, leg_sz), Image.Resampling.LANCZOS)
+              sq.save(os.path.join(mdir, "ic_launcher.png"), "PNG")
+              rnd_mask = Image.new("L", (leg_sz, leg_sz), 0)
+              ImageDraw.Draw(rnd_mask).ellipse((0, 0, leg_sz - 1, leg_sz - 1), fill=255)
+              rnd = Image.new("RGBA", (leg_sz, leg_sz), (0, 0, 0, 0))
+              rnd.paste(sq, (0, 0), rnd_mask)
+              rnd.save(os.path.join(mdir, "ic_launcher_round.png"), "PNG")
+          PY
           # Nome exibido embaixo do ícone no celular.
           STRINGS="gen/android/app/src/main/res/values/strings.xml"
           if [ -f "$STRINGS" ]; then
@@ -104,21 +177,21 @@ jobs:
               if n == 0:
                   raise SystemExit("Tag <application> não encontrada para usesCleartextTraffic")
 
-          # O player precisa girar de verdade. fullSensor deixa a tela acompanhar
-          # a rotação do celular (antes ficava travado em portrait e o vídeo nunca
-          # ficava estendido). configChanges evita recriar a Activity ao girar ou
-          # entrar em PiP — sem isso o WebView e o vídeo morrem na rotação.
+          # unspecified respeita a trava/rotação do sistema fora do player, enquanto o
+          # player chama Activity.setRequestedOrientation(SENSOR_LANDSCAPE) ao abrir e
+          # permite girar entre retrato/paisagem. configChanges evita recriar a Activity
+          # ao girar ou entrar em PiP — sem isso o WebView e o vídeo morrem na rotação.
           if "screenOrientation" in text:
               text = re.sub(
                   r'android:screenOrientation="[^"]*"',
-                  'android:screenOrientation="fullSensor"',
+                  'android:screenOrientation="unspecified"',
                   text,
                   count=1,
               )
           else:
               text, n = re.subn(
                   r"<activity\b",
-                  '<activity\n            android:screenOrientation="fullSensor"',
+                  '<activity\n            android:screenOrientation="unspecified"',
                   text,
                   count=1,
               )
@@ -169,7 +242,7 @@ jobs:
           grep -q "REQUEST_INSTALL_PACKAGES" "$MANIFEST"
           grep -q "nuvio.fileprovider" "$MANIFEST"
           grep -q "screenOrientation" "$MANIFEST"
-          grep -q 'screenOrientation="fullSensor"' "$MANIFEST"
+          grep -q 'screenOrientation="unspecified"' "$MANIFEST"
           grep -q "supportsPictureInPicture" "$MANIFEST"
           grep -q "configChanges" "$MANIFEST"
           test -s "$PATHS_XML"
@@ -238,9 +311,10 @@ jobs:
             dist-apk/Nuvio-Android-arm64.apk
 
       - name: Attach APKs to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
           generate_release_notes: true
           files: |
             dist-apk/Nuvio-Android-universal.apk

@@ -14,7 +14,7 @@ async function populateHeroRatings(element, item) {
   if (!prefs?.mdblist_enabled || !prefs.mdblist_hero || !element) return;
   const key = JSON.stringify([item.type, item.id]);
   if (!heroRatings.has(key)) {
-    if (heroRatings.size >= 100) heroRatings.delete(heroRatings.keys().next().value);
+    if (heroRatings.size >= 24) heroRatings.delete(heroRatings.keys().next().value);
     heroRatings.set(key, invoke('hero_ratings', { kind: item.type, id: item.id })
       .catch(() => { heroRatings.delete(key); return []; }));
   }
@@ -31,7 +31,7 @@ function metadataLandscapeShelf(label, items) {
   if (!items?.length) return '';
   return `<section class="detail-rail-section"><h3 class="detail-section-title">${esc(label)}</h3><div class="shelf-row detail-landscape-row">${items.map((item) => {
     const watched = watchedSet.has(item.id);
-    const imgSrc = optimizePosterUrl(item.banner || item.poster || '');
+    const imgSrc = optimizeBackdropUrl(item.banner || item.poster || '', 780);
     return `
       <button class="poster-card detail-landscape-card" data-meta-id="${esc(item.id)}" data-meta-type="${esc(item.type)}" data-meta-name="${esc(item.name)}" data-meta-poster="${esc(item.poster || '')}" data-meta-banner="${esc(item.banner || '')}" data-meta-logo="${esc(item.logo || '')}" data-meta-desc="${esc(item.description || '')}" data-meta-release="${esc(item.release_info || '')}" data-meta-imdb="${esc(item.imdb_rating || '')}">
         <div class="poster-img-wrap detail-landscape-wrap">

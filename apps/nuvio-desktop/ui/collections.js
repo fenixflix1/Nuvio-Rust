@@ -144,6 +144,28 @@ function collectionTileShape(folder) {
 // No NuvioMobile o GIF da pasta é a própria imagem do card e anima quando o card
 // está visível (o Coil toca GIF/WebP animado; aqui usamos <img>/<video>).
 let collectionGifObserver = null;
+const activeCollectionGifs = new Set();
+
+function disposeCollectionMediaEl(el) {
+  if (!el) return;
+  if (el.tagName === 'VIDEO') {
+    try { el.pause(); } catch {}
+    el.removeAttribute('src');
+    try { el.load(); } catch {}
+  } else {
+    el.removeAttribute('src');
+    el.src = '';
+  }
+  el.remove();
+}
+
+function stopAllCollectionGifs() {
+  Array.from(activeCollectionGifs).forEach((entry) => {
+    entry.stop(true);
+  });
+  activeCollectionGifs.clear();
+}
+
 function collectionGifObserverInstance() {
   if (typeof IntersectionObserver !== 'function') return null;
   if (!collectionGifObserver) {
@@ -151,7 +173,7 @@ function collectionGifObserverInstance() {
       for (const entry of entries) {
         const tile = entry.target;
         if (entry.isIntersecting) tile.__startCollectionGif?.();
-        else tile.__stopCollectionGif?.();
+        else tile.__stopCollectionGif?.(true);
       }
     }, { threshold: 0.35 });
   }
@@ -159,6 +181,7 @@ function collectionGifObserverInstance() {
 }
 
 function stopCollectionGifObservers() {
+  stopAllCollectionGifs();
   if (!collectionGifObserver) return;
   collectionGifObserver.disconnect();
   collectionGifObserver = null;
@@ -166,6 +189,15 @@ function stopCollectionGifObservers() {
 
 function prefersReducedMotion() {
   return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+}
+
+function optimizeCollectionImage(url, shape) {
+  const clean = String(url || '').trim();
+  if (!clean) return '';
+  if (typeof optimizeBackdropUrl === 'function') {
+    return optimizeBackdropUrl(clean, shape === 'portrait' ? 500 : 780);
+  }
+  return clean;
 }
 
 function collectionGifMedia(url) {
@@ -179,14 +211,14 @@ function collectionGifMedia(url) {
     video.muted = true;
     video.loop = true;
     video.playsInline = true;
-    video.preload = 'auto';
+    video.preload = 'metadata';
     video.src = videoUrl;
     return video;
   }
   const image = document.createElement('img');
   image.src = clean;
   image.alt = '';
-  image.loading = 'eager';
+  image.loading = 'lazy';
   image.decoding = 'async';
   return image;
 }
@@ -195,13 +227,15 @@ function createCollectionTile(collection, folder, addons) {
   const tile = document.createElement('button');
   tile.type = 'button';
   tile.className = 'collection-folder';
-  tile.dataset.shape = collectionTileShape(folder);
+  const shape = collectionTileShape(folder);
+  tile.dataset.shape = shape;
   tile.title = folder.title || collection.title || '';
 
-  const coverUrl = folder.coverImageUrl || folder.heroBackdropUrl || '';
+  const rawCoverUrl = folder.coverImageUrl || folder.heroBackdropUrl || '';
+  const coverUrl = optimizeCollectionImage(rawCoverUrl, shape);
   // The provided custom covers already contain the logo; only overlay a logo
   // when the folder has no cover of its own.
-  const logoUrl = coverUrl ? '' : (folder.titleLogoUrl || '');
+  const logoUrl = coverUrl ? '' : (typeof optimizePosterUrl === 'function' ? optimizePosterUrl(folder.titleLogoUrl || '', 342) : (folder.titleLogoUrl || ''));
   const showTitle = !folder.hideTitle && !logoUrl;
   const gifAllowed = folder.focusGifEnabled !== false && folder.mobileFocusGifEnabled !== false && !prefersReducedMotion();
   const gifUrl = gifAllowed ? String(folder.focusGifUrl || '').trim() : '';
@@ -264,33 +298,97 @@ function createCollectionTile(collection, folder, addons) {
 
   if (gifUrl) {
     let gif = null;
-    const start = () => {
+    let dwellTimer = 0;
+    let disposeTimer = 0;
+
+    const unloadGif = () => {
+      if (disposeTimer) {
+        clearTimeout(disposeTimer);
+        disposeTimer = 0;
+      }
+      if (gif) {
+        disposeCollectionMediaEl(gif);
+        gif = null;
+      }
+      activeCollectionGifs.delete(gifEntry);
+    };
+
+    const stop = (immediate = false) => {
+      if (dwellTimer) {
+        clearTimeout(dwellTimer);
+        dwellTimer = 0;
+      }
+      if (!gif) {
+        activeCollectionGifs.delete(gifEntry);
+        return;
+      }
+      if (gif.tagName === 'VIDEO') {
+        try { gif.pause(); } catch {}
+      }
+      gif.classList.remove('is-active');
+      if (immediate) {
+        unloadGif();
+      } else if (!disposeTimer) {
+        // Desanexa e zera o bitmap após o fade-out para não acumular dezenas de GIFs decodificados em RAM.
+        disposeTimer = setTimeout(unloadGif, 220);
+      }
+    };
+
+    const gifEntry = { stop };
+
+    const mountAndPlay = () => {
+      if (typeof activeTabName === 'function' && activeTabName() !== 'home') return;
+      if (typeof playerActive !== 'undefined' && playerActive) return;
+      if (!tile.isConnected) return;
+      if (disposeTimer) {
+        clearTimeout(disposeTimer);
+        disposeTimer = 0;
+      }
+      const maxActive = typeof isMobileLayout === 'function' && isMobileLayout() ? 2 : 1;
+      while (activeCollectionGifs.size >= maxActive) {
+        const oldest = activeCollectionGifs.values().next().value;
+        if (!oldest || oldest === gifEntry) break;
+        oldest.stop(true);
+      }
       if (!gif) {
         gif = collectionGifMedia(gifUrl);
         if (!gif) return;
-        gif.classList.add('collection-folder-gif');
-        gif.addEventListener('load', () => gif.classList.add('is-loaded'), { once: true });
+        gif.className = 'collection-folder-gif';
+        gif.addEventListener('load', () => gif?.classList.add('is-loaded'), { once: true });
         tile.insertBefore(gif, shade);
       }
+      activeCollectionGifs.add(gifEntry);
       if (gif.tagName === 'VIDEO') gif.play().catch(() => {});
       gif.classList.add('is-active');
     };
-    const stop = () => {
-      if (gif?.tagName === 'VIDEO') gif.pause();
-      gif?.classList.remove('is-active');
+
+    const start = () => {
+      if (dwellTimer) clearTimeout(dwellTimer);
+      if (typeof isMobileLayout === 'function' && isMobileLayout()) {
+        mountAndPlay();
+      } else {
+        // Pequeno debounce ao passar o mouse evita baixar e decodificar vários GIFs pesados de passagem.
+        dwellTimer = setTimeout(() => {
+          dwellTimer = 0;
+          mountAndPlay();
+        }, 140);
+      }
     };
+
     tile.__startCollectionGif = start;
     tile.__stopCollectionGif = stop;
 
-    const observer = isMobileLayout() && !prefersReducedMotion() ? collectionGifObserverInstance() : null;
+    const observer = typeof isMobileLayout === 'function' && isMobileLayout() && !prefersReducedMotion()
+      ? collectionGifObserverInstance()
+      : null;
     if (observer) {
-      // Celular: anima sozinho quando o card está na tela, como no NuvioMobile.
+      // Celular: anima sozinho quando o card está na tela, descarregando ao sair da viewport.
       observer.observe(tile);
     } else {
       tile.addEventListener('pointerenter', start);
       tile.addEventListener('focus', start);
-      tile.addEventListener('pointerleave', stop);
-      tile.addEventListener('blur', stop);
+      tile.addEventListener('pointerleave', () => stop(false));
+      tile.addEventListener('blur', () => stop(false));
     }
   }
 
@@ -305,7 +403,8 @@ function renderHomeCollections() {
   const container = document.getElementById('home-collections-container');
   if (!container) return;
   stopCollectionGifObservers();
-  container.replaceChildren();
+  if (typeof releaseElementImages === 'function') releaseElementImages(container);
+  else container.replaceChildren();
   const collections = homeCollections.filter(
     (collection) => collection && Array.isArray(collection.folders) && collection.folders.length
   );
@@ -373,12 +472,31 @@ function syncCollectionsEditor() {
   const area = document.getElementById('collections-json');
   if (area && document.activeElement !== area) {
     try {
-      area.value = localStorage.getItem(LOCAL_COLLECTIONS_KEY) || '';
+      const localRaw = localStorage.getItem(LOCAL_COLLECTIONS_KEY) || '';
+      area.value = localRaw || (accountCollections.length ? JSON.stringify(accountCollections, null, 2) : '');
     } catch {}
   }
   const count = document.getElementById('collections-account-count');
   if (count) {
-    count.textContent = `${accountCollections.length} da conta • ${localCollections.length} local(is)`;
+    count.textContent = `${accountCollections.length} da conta Nuvio • ${localCollections.length} local(is)`;
+  }
+  const listEl = document.getElementById('collections-account-list');
+  if (listEl) {
+    if (!accountCollections.length) {
+      listEl.innerHTML = '';
+    } else {
+      listEl.innerHTML = accountCollections.map((col) => {
+        const folderCount = Array.isArray(col?.folders) ? col.folders.length : 0;
+        return `
+          <div class="nv-row">
+            <span class="nv-copy">
+              <span class="nv-title">${esc(col?.title || 'Coleção')}</span>
+              <span class="nv-desc">${folderCount} pasta${folderCount === 1 ? '' : 's'} • sincronizada via conta Nuvio</span>
+            </span>
+          </div>
+        `;
+      }).join('');
+    }
   }
 }
 
@@ -404,11 +522,13 @@ async function refreshHomeCollections() {
 function clearHomeCollections() {
   ++homeCollectionsRequest;
   ++collectionFolderRequest;
+  stopCollectionGifObservers();
   accountCollections = [];
   homeCollections = [];
   const container = document.getElementById('home-collections-container');
   if (container) {
-    container.replaceChildren();
+    if (typeof releaseElementImages === 'function') releaseElementImages(container);
+    else container.replaceChildren();
     container.classList.add('hidden');
   }
 }
@@ -529,7 +649,7 @@ document.querySelector('[data-settings-sec="collections"]')?.addEventListener('c
   collectionsSettingsStatus('');
 });
 
-document.getElementById('btn-save-collections-json')?.addEventListener('click', () => {
+document.getElementById('btn-save-collections-json')?.addEventListener('click', async () => {
   const area = document.getElementById('collections-json');
   try {
     const text = area?.value.trim() || '';
@@ -546,11 +666,32 @@ document.getElementById('btn-save-collections-json')?.addEventListener('click', 
     }
     localCollections = valid;
     if (area) area.value = valid.length ? JSON.stringify(valid, null, 2) : '';
-    collectionsSettingsStatus(valid.length ? `Salvo! ${valid.length} coleção(ões) local(is).` : 'Coleções locais removidas.');
-    refreshHomeCollections();
+
+    if (typeof authState !== 'undefined' && authState?.signed_in) {
+      collectionsSettingsStatus('Enviando coleções para a conta Nuvio…');
+      await invoke('push_account_collections', { collections: valid });
+      localStorage.removeItem(LOCAL_COLLECTIONS_KEY);
+      localCollections = [];
+      accountCollections = valid;
+      collectionsSettingsStatus(valid.length ? `Sincronizado! ${valid.length} coleção(ões) na sua conta Nuvio.` : 'Coleções da conta limpas.');
+    } else {
+      collectionsSettingsStatus(valid.length ? `Salvo localmente (${valid.length}). Entre na conta Nuvio para sincronizar.` : 'Coleções locais removidas.');
+    }
+    await refreshHomeCollections();
   } catch (error) {
-    collectionsSettingsStatus('JSON inválido: ' + (error?.message || error));
+    collectionsSettingsStatus('Falha: ' + (error?.message || error));
   }
+});
+
+document.getElementById('btn-load-account-to-editor')?.addEventListener('click', () => {
+  const area = document.getElementById('collections-json');
+  if (!area) return;
+  if (!accountCollections.length) {
+    collectionsSettingsStatus('Nenhuma coleção encontrada na sua conta Nuvio.');
+    return;
+  }
+  area.value = JSON.stringify(accountCollections, null, 2);
+  collectionsSettingsStatus(`Carregadas ${accountCollections.length} coleção(ões) da conta no editor.`);
 });
 
 document.getElementById('btn-clear-local-collections')?.addEventListener('click', () => {

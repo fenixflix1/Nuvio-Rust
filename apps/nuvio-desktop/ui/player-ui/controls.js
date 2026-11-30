@@ -1,3 +1,27 @@
+if (window.location && window.location.protocol !== "file:") {
+  const fontStyle = document.createElement("style");
+  fontStyle.textContent = `
+@font-face {
+  font-family: "Nuvio JetBrains Sans";
+  src: url("/assets/jetbrains_sans_regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+}
+@font-face {
+  font-family: "Nuvio JetBrains Sans";
+  src: url("/assets/jetbrains_sans_semibold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+}
+@font-face {
+  font-family: "Nuvio JetBrains Sans";
+  src: url("/assets/jetbrains_sans_bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+}`;
+  document.head.appendChild(fontStyle);
+}
+
 const root = document.getElementById("playerRoot");
 const seek = document.getElementById("seek");
 
@@ -38,9 +62,18 @@ const headerEpisode = document.getElementById("headerEpisode");
 const headerStream = document.getElementById("headerStream");
 const headerProvider = document.getElementById("headerProvider");
 
-// No celular o header mostra título/episódio/stream e o tempo fica sob a seek bar,
-// como no Nuvio Mobile: os nós são movidos uma vez, sem duplicar texto na tela.
-if (window.matchMedia("(max-width: 760px)").matches) {
+const isTouchViewportEnv = () => Boolean(
+  window.matchMedia && (
+    window.matchMedia("(hover: none) and (pointer: coarse)").matches
+    || (window.parent && window.parent !== window && window.matchMedia("(max-width: 960px)").matches)
+  ),
+);
+
+const isMobileTouchMode = () => Boolean(state && state.isMobilePlayer) || isTouchViewportEnv();
+
+// Fallback legado apenas para janela desktop estreita não-touch; no Android/NuvioMobile
+// título/episódio/stream e tempo ficam abaixo da seek bar (PlayerControls.kt).
+if (!isTouchViewportEnv() && window.matchMedia("(max-width: 760px)").matches) {
   const headerMetaEl = document.getElementById("headerMeta");
   const badgesEl = document.getElementById("playerBadges");
   if (headerMetaEl && badgesEl) headerMetaEl.appendChild(badgesEl);
@@ -111,6 +144,10 @@ const audioPanelTitle = document.getElementById("audioPanelTitle");
 const audioTrackList = document.getElementById("audioTrackList");
 const subtitleTrackList = document.getElementById("subtitleTrackList");
 const subtitlePanelTitle = document.getElementById("subtitlePanelTitle");
+const subtitleRailsEl = document.querySelector("#subtitleModal .subtitle-rails");
+const subtitleTabTracks = document.getElementById("subtitleTabTracks");
+const subtitleTabStyle = document.getElementById("subtitleTabStyle");
+const subtitleModalClose = document.getElementById("subtitleModalClose");
 const subtitleLanguageRailTitle = document.getElementById("subtitleLanguageRailTitle");
 const subtitleOptionsRailTitle = document.getElementById("subtitleOptionsRailTitle");
 const subtitleStyleRail = document.getElementById("subtitleStyleRail");
@@ -476,9 +513,30 @@ let pendingSettingToastCommand = "";
 let pendingSettingToastToken = 0;
 let timeLabelShowRemaining = false;
 let isPipLocked = false;
+let isTouchLocked = false;
+let touchLockedHideTimer = 0;
+let mobileActionsExpanded = false;
+let gestureBrightness = 0.75;
 const pipLockButton = document.getElementById("pipLockButton");
 const pipLockOverlay = document.getElementById("pipLockOverlay");
 const pipLockBadge = document.getElementById("pipLockBadge");
+const moreActionsButton = document.getElementById("moreActionsButton");
+const moreActionsIcon = document.getElementById("moreActionsIcon");
+const touchLockedOverlay = document.getElementById("touchLockedOverlay");
+const touchUnlockButton = document.getElementById("touchUnlockButton");
+const touchLockedLabel = document.getElementById("touchLockedLabel");
+const touchLockedProgress = document.getElementById("touchLockedProgress");
+const touchLockedTime = document.getElementById("touchLockedTime");
+const gestureOverlay = document.getElementById("gestureOverlay");
+const gestureSideBrightness = document.getElementById("gestureSideBrightness");
+const gestureBrightnessValue = document.getElementById("gestureBrightnessValue");
+const gestureBrightnessFill = document.getElementById("gestureBrightnessFill");
+const gestureSideVolume = document.getElementById("gestureSideVolume");
+const gestureVolumeValue = document.getElementById("gestureVolumeValue");
+const gestureVolumeFill = document.getElementById("gestureVolumeFill");
+const gestureSeekBanner = document.getElementById("gestureSeekBanner");
+const gestureSeekTime = document.getElementById("gestureSeekTime");
+const gestureSeekDelta = document.getElementById("gestureSeekDelta");
 const pipLockLabel = () => String(state.lockLabel || "Lock player controls").trim();
 const pipUnlockLabel = () => String(state.unlockLabel || "Unlock player controls").trim();
 const setTextContent = (element, text) => {
@@ -497,10 +555,14 @@ const setAttr = (element, name, value) => {
 };
 
 const syncPipLockLabels = () => {
-  const lockLabel = isPipLocked ? pipUnlockLabel() : pipLockLabel();
+  const locked = isMobileTouchMode() && !state.isInPip ? isTouchLocked : isPipLocked;
+  const lockLabel = locked ? pipUnlockLabel() : pipLockLabel();
   if (pipLockButton) {
     setAttr(pipLockButton, "aria-label", lockLabel);
     setAttr(pipLockButton, "title", lockLabel);
+    pipLockButton.setAttribute("aria-pressed", String(locked));
+    const useEl = pipLockButton.querySelector("use");
+    if (useEl) useEl.setAttribute("href", locked ? "#icon-lock-open" : "#icon-lock");
   }
   if (pipLockBadge) {
     const unlockLabel = pipUnlockLabel();
@@ -508,17 +570,93 @@ const syncPipLockLabels = () => {
     setAttr(pipLockBadge, "title", unlockLabel);
   }
 };
+
+const syncTouchLockedProgress = (positionMs, durationMs) => {
+  if (!touchLockedOverlay) return;
+  const dur = Math.max(0, Number(durationMs) || 0);
+  const pos = Math.max(0, Number(positionMs) || 0);
+  const pct = dur > 0 ? Math.max(0, Math.min(100, (pos / dur) * 100)) : 0;
+  if (touchLockedProgress) touchLockedProgress.style.width = `${pct}%`;
+  if (touchLockedTime) {
+    const cleanDur = dur - (dur % 1000);
+    if (timeLabelShowRemaining) {
+      const remaining = Math.max(0, cleanDur - pos + (pos % 1000 === 0 ? 0 : 1000));
+      setTextContent(touchLockedTime, `-${formatTime(remaining)}`);
+    } else {
+      setTextContent(touchLockedTime, `${formatTime(pos)} / ${formatTime(cleanDur)}`);
+    }
+  }
+};
+
+const revealTouchLockedOverlay = () => {
+  if (!touchLockedOverlay || !isTouchLocked) return;
+  touchLockedOverlay.hidden = false;
+  touchLockedOverlay.setAttribute("aria-hidden", "false");
+  touchLockedOverlay.classList.add("visible");
+  window.clearTimeout(touchLockedHideTimer);
+  touchLockedHideTimer = window.setTimeout(() => {
+    if (!touchLockedOverlay) return;
+    touchLockedOverlay.classList.remove("visible");
+  }, 2500);
+};
+
+const setTouchLocked = locked => {
+  isTouchLocked = Boolean(locked);
+  window.clearTimeout(touchLockedHideTimer);
+  root.classList.toggle("touch-locked", isTouchLocked);
+  if (touchLockedLabel) {
+    setTextContent(touchLockedLabel, String(state.touchUnlockHint || "Toque para desbloquear"));
+  }
+  if (touchLockedOverlay) {
+    if (isTouchLocked) {
+      syncTouchLockedProgress(state.positionMs, state.durationMs);
+      revealTouchLockedOverlay();
+    } else {
+      touchLockedOverlay.classList.remove("visible");
+      touchLockedOverlay.hidden = true;
+      touchLockedOverlay.setAttribute("aria-hidden", "true");
+    }
+  }
+  syncPipLockLabels();
+};
+
+const syncMobileOverflowActions = () => {
+  const pillButtons = Array.from(
+    document.querySelectorAll(".action-pill .action[data-command]:not(#toggle)"),
+  );
+  if (!isMobileTouchMode()) {
+    pillButtons.forEach(btn => btn.classList.remove("mobile-overflow-hidden"));
+    if (moreActionsButton) moreActionsButton.hidden = true;
+    mobileActionsExpanded = false;
+    return;
+  }
+  const available = pillButtons.filter(btn => !btn.hidden && !btn.disabled);
+  const maxPrimary = 5;
+  if (available.length <= maxPrimary) {
+    pillButtons.forEach(btn => btn.classList.remove("mobile-overflow-hidden"));
+    mobileActionsExpanded = false;
+    if (moreActionsButton) moreActionsButton.hidden = true;
+    return;
+  }
+  available.forEach((btn, idx) => {
+    btn.classList.toggle("mobile-overflow-hidden", !mobileActionsExpanded && idx >= maxPrimary);
+  });
+  if (moreActionsButton) {
+    moreActionsButton.hidden = false;
+    setAttr(moreActionsButton, "aria-expanded", String(mobileActionsExpanded));
+    setAttr(moreActionsButton, "aria-label", mobileActionsExpanded ? "Menos ações" : "Mais ações");
+  }
+  if (moreActionsIcon) {
+    setAttr(moreActionsIcon, "href", mobileActionsExpanded ? "#icon-chevron-left" : "#icon-chevron-right");
+  }
+};
+
 const setPipLocked = locked => {
   isPipLocked = locked;
   if (locked && document.body.style.cursor && document.body.style.cursor.includes("resize")) {
     document.body.style.cursor = "";
   }
   root.classList.toggle("pip-locked", locked);
-  if (pipLockButton) {
-    pipLockButton.setAttribute("aria-pressed", String(locked));
-    const useEl = pipLockButton.querySelector("use");
-    if (useEl) useEl.setAttribute("href", locked ? "#icon-lock-open" : "#icon-lock");
-  }
   if (pipLockOverlay) {
     pipLockOverlay.setAttribute("aria-hidden", "true");
   }
@@ -552,6 +690,10 @@ const chromeInteractionSelector = [
 const send = (type, value = 0) => {
   if (typeof window.__NUVIO_POST__ === "function") {
     window.__NUVIO_POST__({ type, value });
+    return;
+  }
+  if (window.parent && window.parent !== window && typeof window.parent.__nuvioIframePost === "function") {
+    window.parent.__nuvioIframePost({ type, value });
     return;
   }
   const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.player;
@@ -893,6 +1035,7 @@ const setProgress = (positionMs, durationMs, bufferedPositionMs) => {
       setTextContent(timeLabel, `${formatTime(positionMs)} / ${formatTime(durationMs)}`);
     }
   }
+  syncTouchLockedProgress(positionMs, durationMs);
 };
 
 const setText = (element, text) => {
@@ -1446,10 +1589,17 @@ const renderSubtitleSelectionRails = () => {
   } else {
     appendSubtitleOptionsEmptyState(state.fetchSubtitlesLabel || "Tap to fetch subtitles", true);
   }
-  const styleVisible = activeSubtitleLanguageKey !== "__off__" && activeOptions.some(option =>
-    option.id === pendingSubtitleOptionId || (!pendingSubtitleOptionId && option.selected));
+  const styleVisible = true;
   subtitleStyleRail.hidden = !styleVisible;
   subtitleStyleRail.parentElement.classList.toggle("style-visible", styleVisible);
+  if (subtitleTabTracks && subtitleTabStyle && subtitleRailsEl) {
+    subtitleTabTracks.textContent = state.subtitlesPanelTitle || "Faixas";
+    subtitleTabStyle.textContent = state.subtitleStyleTabLabel || "Estilo";
+    if (subtitleModalClose) subtitleModalClose.textContent = state.panelCloseLabel || "Fechar";
+    const styleTabActive = subtitleRailsEl.classList.contains("mobile-style-tab");
+    subtitleTabTracks.classList.toggle("selected", !styleTabActive);
+    subtitleTabStyle.classList.toggle("selected", styleTabActive);
+  }
   if (styleVisible) renderSubtitleStylePanel();
 };
 
@@ -2790,8 +2940,11 @@ const renderChrome = () => {
   const bufferedPositionMs = Math.max(0, Number(state.bufferedPositionMs) || 0);
   const isPlaying = Boolean(state.isPlaying);
   const showError = renderPlaybackError();
+  const mobileTouch = isMobileTouchMode();
+  root.classList.toggle("mobile-touch", mobileTouch);
   root.classList.toggle("pip-mode", Boolean(state.isInPip));
   if (!state.isInPip && isPipLocked) setPipLocked(false);
+  if ((!mobileTouch || state.isInPip) && isTouchLocked) setTouchLocked(false);
   root.classList.toggle("chrome-hidden", Boolean(showError || !state.controlsVisible));
   root.classList.toggle("modal-open", Boolean(activeModal));
   root.classList.toggle("info-open", activeModal === "streamInfo");
@@ -2832,6 +2985,7 @@ const renderChrome = () => {
   }
   syncPipLockLabels();
   const showBuffering = Boolean(!showError && state.isLoading && !activeModal && !showOpening);
+  root.classList.toggle("is-buffering", showBuffering);
   bufferingStatus.classList.toggle("visible", showBuffering);
   setAttr(bufferingStatus, "aria-hidden", showBuffering ? "false" : "true");
   bufferingLoadingIndicator.setActive(showBuffering);
@@ -2846,6 +3000,7 @@ const renderChrome = () => {
   setActionButtonLabel("chapters", state.chaptersLabel || "Chapters");
   setTextContent(streamInfoLabel, state.streamInfoLabel || "Stream info");
   setActionButtonLabel("streamInfo", state.streamInfoLabel || "Stream info");
+  syncMobileOverflowActions();
   renderChapterMarks();
   if (!hasChapters && activeModal === "chapters") closePlayerModal(false);
   syncActionFocusState();
@@ -3427,6 +3582,26 @@ subtitleStyleReset.addEventListener("click", event => {
   event.stopPropagation();
   send("subtitleStyleReset", 0);
 });
+const setSubtitleModalMobileTab = (tab) => {
+  if (!subtitleRailsEl) return;
+  const showStyle = tab === "style";
+  subtitleRailsEl.classList.toggle("mobile-style-tab", showStyle);
+  subtitleTabTracks?.classList.toggle("selected", !showStyle);
+  subtitleTabStyle?.classList.toggle("selected", showStyle);
+};
+subtitleTabTracks?.addEventListener("click", event => {
+  event.stopPropagation();
+  setSubtitleModalMobileTab("tracks");
+});
+subtitleTabStyle?.addEventListener("click", event => {
+  event.stopPropagation();
+  setSubtitleModalMobileTab("style");
+  renderSubtitleStylePanel();
+});
+subtitleModalClose?.addEventListener("click", event => {
+  event.stopPropagation();
+  closePlayerModal(true);
+});
 
 sourceReloadButton.addEventListener("click", event => {
   event.stopPropagation();
@@ -3766,7 +3941,16 @@ window.playerControls = nextState => {
 
 const isControlsSurfaceEvent = event => {
   if (activeModal) return true;
-  if (event.target.closest("button, input, textarea, select, a, .action-pill, .volume-control, .modal-layer, .skip-prompt, .next-episode-card")) {
+  if (event.target.closest(".modal-layer, .skip-prompt, .next-episode-card, .opening-actions, .playback-error, .touch-locked-overlay")) {
+    return true;
+  }
+  if (isOpeningOverlayActive()) {
+    return Boolean(event.target.closest("button, input, a"));
+  }
+  if (!state.controlsVisible) {
+    return false;
+  }
+  if (event.target.closest("button, input, textarea, select, a, .action-pill, .volume-control")) {
     return true;
   }
 
@@ -3778,7 +3962,7 @@ const isControlsSurfaceEvent = event => {
   const metaRow = document.querySelector(".meta-row");
   const mediaInfo = [title, episode, metaRow, playerBadges, chapterTitle];
 
-  const infoClick = mediaInfo.some(info => info.checkVisibility() && info.contains(event.target));
+  const infoClick = mediaInfo.some(info => info && info.checkVisibility() && info.contains(event.target));
   if (infoClick) return true;
 
   const header = document.querySelector(".header");
@@ -3925,9 +4109,111 @@ root.addEventListener("contextmenu", event => {
   event.preventDefault();
 });
 
+let gestureHideTimer = 0;
+let touchGesture = null;
+let lastTouchTapAt = 0;
+let lastTouchTapZone = "";
+let touchDoubleSeekResetTimer = 0;
+let touchDoubleSeekMs = 0;
+let touchDoubleSeekDirection = "";
+
+const isTouchGestureEvent = event =>
+  event.pointerType === "touch" || (isMobileTouchMode() && !state.isInPip);
+
+const hideGestureOverlay = (delayMs = 0) => {
+  window.clearTimeout(gestureHideTimer);
+  const clear = () => {
+    if (!gestureOverlay) return;
+    gestureOverlay.hidden = true;
+    gestureOverlay.setAttribute("aria-hidden", "true");
+    if (gestureSideBrightness) gestureSideBrightness.hidden = true;
+    if (gestureSideVolume) gestureSideVolume.hidden = true;
+    if (gestureSeekBanner) gestureSeekBanner.hidden = true;
+  };
+  if (delayMs > 0) {
+    gestureHideTimer = window.setTimeout(clear, delayMs);
+  } else {
+    clear();
+  }
+};
+
+const showGestureFeedback = ({ brightness = null, volume = null, seekMs = null, deltaText = "" } = {}) => {
+  if (!gestureOverlay) return;
+  window.clearTimeout(gestureHideTimer);
+  gestureOverlay.hidden = false;
+  gestureOverlay.setAttribute("aria-hidden", "false");
+  if (gestureSideBrightness) {
+    const showB = brightness != null;
+    gestureSideBrightness.hidden = !showB;
+    if (showB) {
+      const pct = Math.max(0, Math.min(100, Math.round(((brightness - 0.15) / 0.85) * 100)));
+      if (gestureBrightnessValue) setTextContent(gestureBrightnessValue, `${pct}%`);
+      if (gestureBrightnessFill) gestureBrightnessFill.style.height = `${pct}%`;
+    }
+  }
+  if (gestureSideVolume) {
+    const showV = volume != null;
+    gestureSideVolume.hidden = !showV;
+    if (showV) {
+      const pct = Math.max(0, Math.min(100, Math.round(volume * 100)));
+      if (gestureVolumeValue) setTextContent(gestureVolumeValue, `${pct}%`);
+      if (gestureVolumeFill) gestureVolumeFill.style.height = `${pct}%`;
+    }
+  }
+  if (gestureSeekBanner) {
+    const showS = seekMs != null;
+    gestureSeekBanner.hidden = !showS;
+    if (showS) {
+      if (gestureSeekTime) setTextContent(gestureSeekTime, formatTime(seekMs));
+      if (gestureSeekDelta) setTextContent(gestureSeekDelta, deltaText);
+    }
+  }
+};
+
 root.addEventListener("pointerdown", event => {
-  if (!canSpeedBoostStart() || state.isInPip || playbackErrorText() || isControlsSurfaceEvent(event)) return;
-  if (event.button !== 0) return;
+  if (event.button !== 0 || state.isInPip || isTouchLocked || playbackErrorText()) return;
+
+  if (isTouchGestureEvent(event)) {
+    const vw = window.innerWidth || 1;
+    const vh = window.innerHeight || 1;
+    // Borda lateral e topo/base reservados para gestos do sistema (PlayerSurfaceGestures.kt).
+    if (
+      event.clientX < 24 || event.clientX > vw - 24
+      || event.clientY < 24 || event.clientY > vh - 24
+    ) {
+      return;
+    }
+    if (state.controlsVisible && isControlsSurfaceEvent(event)) return;
+    if (activeModal) return;
+
+    const zone = event.clientX < vw * 0.35
+      ? "left"
+      : (event.clientX > vw * 0.65 ? "right" : "center");
+    const currentVolume = typeof state.volumeLevel === "number" && Number.isFinite(state.volumeLevel)
+      ? Math.max(0, Math.min(1, state.volumeLevel))
+      : 1;
+    touchGesture = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      zone,
+      mode: "pending",
+      basePosMs: Math.max(0, Number(state.positionMs) || 0),
+      baseVolume: currentVolume,
+      baseBrightness: gestureBrightness,
+      holdTimer: canSpeedBoostStart()
+        ? window.setTimeout(() => {
+          if (!touchGesture || touchGesture.mode !== "pending") return;
+          touchGesture.mode = "holdSpeed";
+          setSuppressNextRootClick();
+          startSpeedBoost();
+        }, 260)
+        : 0,
+    };
+    return;
+  }
+
+  if (!canSpeedBoostStart() || isControlsSurfaceEvent(event)) return;
 
   rootPointerStartX = event.clientX;
   rootPointerStartY = event.clientY;
@@ -3966,6 +4252,63 @@ const getPipEdgeHit = (clientX, clientY) => {
 };
 
 window.addEventListener("pointermove", event => {
+  if (touchGesture && event.pointerId === touchGesture.pointerId) {
+    const dx = event.clientX - touchGesture.startX;
+    const dy = event.clientY - touchGesture.startY;
+    const vw = window.innerWidth || 1;
+    const vh = window.innerHeight || 1;
+    const durationMs = Math.max(0, Number(state.durationMs) || 0);
+
+    if (touchGesture.mode === "pending" && Math.hypot(dx, dy) > 14) {
+      window.clearTimeout(touchGesture.holdTimer);
+      touchGesture.holdTimer = 0;
+      window.clearTimeout(tapTimer);
+      setSuppressNextRootClick();
+      if (Math.abs(dx) > Math.abs(dy) * 1.15 && durationMs > 0) {
+        touchGesture.mode = "seek";
+        isScrubbing = true;
+      } else if (touchGesture.zone === "left") {
+        touchGesture.mode = "brightness";
+      } else if (touchGesture.zone === "right") {
+        touchGesture.mode = "volume";
+      } else {
+        touchGesture.mode = "ignored";
+      }
+    }
+
+    if (touchGesture.mode === "seek") {
+      const spanMs = Math.max(45000, Math.min(180000, durationMs * 0.25));
+      const deltaMs = Math.round((dx / Math.max(260, vw)) * spanMs);
+      const nextMs = Math.max(0, Math.min(durationMs, touchGesture.basePosMs + deltaMs));
+      scrubPositionMs = nextMs;
+      setProgress(nextMs, durationMs, Number(state.bufferedPositionMs) || 0);
+      const actualDeltaSec = Math.round((nextMs - touchGesture.basePosMs) / 1000);
+      const sign = actualDeltaSec > 0 ? "+" : "";
+      showGestureFeedback({ seekMs: nextMs, deltaText: `(${sign}${actualDeltaSec}s)` });
+      return;
+    }
+
+    if (touchGesture.mode === "brightness") {
+      const deltaRatio = -dy / Math.max(160, vh * 0.55);
+      const nextBrightness = Math.max(0.15, Math.min(1.0, touchGesture.baseBrightness + deltaRatio * 0.85));
+      gestureBrightness = nextBrightness;
+      showGestureFeedback({ brightness: nextBrightness });
+      send("setBrightness", nextBrightness);
+      return;
+    }
+
+    if (touchGesture.mode === "volume") {
+      const deltaRatio = -dy / Math.max(160, vh * 0.55);
+      const nextVolume = Math.max(0, Math.min(1.0, touchGesture.baseVolume + deltaRatio));
+      state = { ...state, volumeLevel: nextVolume };
+      syncVolumeControl();
+      showGestureFeedback({ volume: nextVolume });
+      send("volumeChangeTemporary", nextVolume);
+      return;
+    }
+    return;
+  }
+
   if (speedBoostHoldTimer && !isHoldSpeedActive) {
     const dx = Math.abs(event.clientX - rootPointerStartX);
     const dy = Math.abs(event.clientY - rootPointerStartY);
@@ -3999,13 +4342,100 @@ window.addEventListener("pointermove", event => {
   }
 });
 
-window.addEventListener("pointerup", () => {
+const finishTouchGesture = (event, cancelled) => {
+  if (!touchGesture || event.pointerId !== touchGesture.pointerId) return false;
+  const gesture = touchGesture;
+  touchGesture = null;
+  window.clearTimeout(gesture.holdTimer);
+
+  if (gesture.mode === "seek") {
+    isScrubbing = false;
+    hideGestureOverlay(150);
+    if (!cancelled) {
+      state = { ...state, positionMs: scrubPositionMs };
+      render();
+      send("scrubFinish", scrubPositionMs);
+    }
+    setSuppressNextRootClick();
+    return true;
+  }
+
+  if (gesture.mode === "brightness") {
+    hideGestureOverlay(320);
+    setSuppressNextRootClick();
+    return true;
+  }
+
+  if (gesture.mode === "volume") {
+    hideGestureOverlay(320);
+    if (!cancelled && typeof state.volumeLevel === "number") {
+      send("volumeChange", state.volumeLevel);
+    }
+    setSuppressNextRootClick();
+    return true;
+  }
+
+  if (gesture.mode === "holdSpeed") {
+    stopSpeedBoost();
+    setSuppressNextRootClick();
+    return true;
+  }
+
+  if (gesture.mode !== "pending" || cancelled) {
+    setSuppressNextRootClick();
+    return true;
+  }
+
+  setSuppressNextRootClick();
+  const now = Date.now();
+  const isDoubleTap = (now - lastTouchTapAt) <= 260 && lastTouchTapZone === gesture.zone;
+  lastTouchTapAt = now;
+  lastTouchTapZone = gesture.zone;
+
+  if (isDoubleTap) {
+    window.clearTimeout(tapTimer);
+    if (gesture.zone === "left" || gesture.zone === "right") {
+      const forward = gesture.zone === "right";
+      fineSeek(forward, 10000);
+      if (touchDoubleSeekDirection === gesture.zone) {
+        touchDoubleSeekMs += forward ? 10000 : -10000;
+      } else {
+        touchDoubleSeekDirection = gesture.zone;
+        touchDoubleSeekMs = forward ? 10000 : -10000;
+      }
+      const sec = Math.round(touchDoubleSeekMs / 1000);
+      showGestureFeedback({
+        seekMs: Number(state.positionMs) || 0,
+        deltaText: sec > 0 ? `+${sec}s` : `${sec}s`,
+      });
+      hideGestureOverlay(700);
+      window.clearTimeout(touchDoubleSeekResetTimer);
+      touchDoubleSeekResetTimer = window.setTimeout(() => {
+        touchDoubleSeekMs = 0;
+        touchDoubleSeekDirection = "";
+      }, 900);
+    } else {
+      requestPlaybackState("setPlaybackState", true);
+    }
+    return true;
+  }
+
+  window.clearTimeout(tapTimer);
+  tapTimer = window.setTimeout(() => {
+    toggleChrome();
+  }, 235);
+  return true;
+};
+
+window.addEventListener("pointerup", event => {
+  if (finishTouchGesture(event, false)) return;
   pipPointerDown = false;
   clearSpeedBoostHoldTimer();
   preventClickAndStopSpeedBoost();
 });
 
-window.addEventListener("pointercancel", () => {
+window.addEventListener("pointercancel", event => {
+  if (finishTouchGesture(event, true)) return;
   pipPointerDown = false;
   clearSuppressNextRootClick();
   clearSpeedBoostHoldTimer();
@@ -4022,7 +4452,7 @@ window.addEventListener("blur", () => {
 
 root.addEventListener("click", event => {
   if (event.button !== 0) return;
-  if (isPipLocked) return;
+  if (isPipLocked || isTouchLocked) return;
   if (suppressNextRootClick) {
     clearSuppressNextRootClick();
     window.clearTimeout(tapTimer);
@@ -4031,6 +4461,13 @@ root.addEventListener("click", event => {
     return;
   }
   if (playbackErrorText() || isControlsSurfaceEvent(event)) return;
+  if (isTouchGestureEvent(event)) {
+    window.clearTimeout(tapTimer);
+    tapTimer = window.setTimeout(() => {
+      toggleChrome();
+    }, 220);
+    return;
+  }
   window.clearTimeout(tapTimer);
   tapTimer = window.setTimeout(() => {
     requestPlaybackState("setPlaybackStateQuiet", false);
@@ -4065,8 +4502,43 @@ root.addEventListener("pointerdown", event => {
 });
 
 if (pipLockButton) {
-  pipLockButton.addEventListener("click", () => {
+  pipLockButton.addEventListener("click", event => {
+    event.stopPropagation();
+    if (isMobileTouchMode() && !state.isInPip) {
+      setTouchLocked(!isTouchLocked);
+      return;
+    }
     setPipLocked(!isPipLocked);
+  });
+}
+
+if (touchLockedOverlay) {
+  touchLockedOverlay.addEventListener("click", event => {
+    event.stopPropagation();
+    if (!isTouchLocked) return;
+    if (touchLockedOverlay.classList.contains("visible")) {
+      touchLockedOverlay.classList.remove("visible");
+      window.clearTimeout(touchLockedHideTimer);
+    } else {
+      revealTouchLockedOverlay();
+    }
+  });
+}
+
+if (touchUnlockButton) {
+  touchUnlockButton.addEventListener("click", event => {
+    event.stopPropagation();
+    setTouchLocked(false);
+    noteChromeActivity(true);
+  });
+}
+
+if (moreActionsButton) {
+  moreActionsButton.addEventListener("click", event => {
+    event.stopPropagation();
+    mobileActionsExpanded = !mobileActionsExpanded;
+    syncMobileOverflowActions();
+    noteChromeActivity(true);
   });
 }
 
@@ -4080,7 +4552,7 @@ if (pipLockBadge) {
 
 root.addEventListener("dblclick", event => {
   if (event.button !== 0) return;
-  if (isPipLocked) return;
+  if (isPipLocked || isTouchLocked || isTouchGestureEvent(event)) return;
   if (playbackErrorText() || isControlsSurfaceEvent(event)) return;
   event.preventDefault();
   window.clearTimeout(tapTimer);
@@ -4124,19 +4596,20 @@ document.addEventListener("keyup", event => {
 });
 
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && isPartyConfirmOpen()) {
+  const isBackKey = event.key === "Escape" || event.key === "GoBack" || event.key === "BrowserBack";
+  if (isBackKey && isPartyConfirmOpen()) {
     event.preventDefault();
     closePartyConfirm();
     return;
   }
-  if (event.key === "Escape" && activeModal) {
+  if (isBackKey && activeModal) {
     clearSpaceHoldTimerAndStopSpeedBoost();
     event.preventDefault();
     closePlayerModal(true);
     focusShortcutRoot();
     return;
   }
-  if (event.key === "Escape") {
+  if (isBackKey) {
     clearSpaceHoldTimerAndStopSpeedBoost();
     event.preventDefault();
     if (state.isInPip) {
@@ -4496,6 +4969,7 @@ document.addEventListener("keydown", event => {
 
 const overlayDirtyBridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.overlayDirty;
 if (overlayDirtyBridge) {
+  document.documentElement.classList.add("linux-software-overlay");
   let overlayDirtyQueued = false;
   const markOverlayDirty = () => {
     if (overlayDirtyQueued) return;

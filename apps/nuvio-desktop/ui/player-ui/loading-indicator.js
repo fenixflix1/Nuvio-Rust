@@ -21,9 +21,17 @@
     let active = false;
     let animation = null;
     let startedAt = null;
+    let lastDrawAt = 0;
 
     const draw = timestamp => {
       if (startedAt === null) startedAt = timestamp;
+      // Na camada Linux renderizada em software (overlayDirty), limitar o spinner
+      // a ~16 FPS evita travar os quadros do vídeo com capturas BGRA a 60 FPS.
+      if (document.documentElement.classList.contains("linux-software-overlay") && timestamp - lastDrawAt < 60) {
+        animation = window.requestAnimationFrame(draw);
+        return;
+      }
+      lastDrawAt = timestamp;
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
       const density = window.devicePixelRatio || 1;

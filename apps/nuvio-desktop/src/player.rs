@@ -1394,14 +1394,28 @@ impl EmbeddedPlayer {
         let a = &sess.api;
         let h = sess.handle;
 
-        let _ = mpv_set_prop(a, h, "sub-ass-override", "no");
-        let _ = mpv_set_prop(a, h, "sub-color", &style.text_color);
-        let _ = mpv_set_prop(a, h, "sub-border-color", &style.outline_color);
-        let _ = mpv_set_prop(a, h, "sub-back-color", &style.background_color);
         let transparent_bg = style
             .background_color
             .to_ascii_lowercase()
             .starts_with("#00");
+        let custom_ass_override = style.bold
+            || !style.outline_enabled
+            || !transparent_bg
+            || !style.text_color.eq_ignore_ascii_case("#FFFFFFFF")
+            || (style.font_size_sp - 20.0).abs() > 0.25
+            || style
+                .font_name
+                .as_deref()
+                .is_some_and(|n| !n.trim().is_empty());
+        let _ = mpv_set_prop(
+            a,
+            h,
+            "sub-ass-override",
+            if custom_ass_override { "force" } else { "yes" },
+        );
+        let _ = mpv_set_prop(a, h, "sub-color", &style.text_color);
+        let _ = mpv_set_prop(a, h, "sub-border-color", &style.outline_color);
+        let _ = mpv_set_prop(a, h, "sub-back-color", &style.background_color);
         let border_style = if transparent_bg {
             "outline-and-shadow"
         } else {
@@ -1431,6 +1445,8 @@ impl EmbeddedPlayer {
             && !fname.trim().is_empty()
         {
             let _ = mpv_set_prop(a, h, "sub-font", fname.trim());
+        } else {
+            let _ = mpv_set_prop(a, h, "sub-font", "JetBrains Sans");
         }
         Ok(())
     }
@@ -1734,18 +1750,19 @@ fn create_and_init_mpv(
         let _ = mpv_set_opt(api, handle, "hwdec", hwdec);
         let _ = mpv_set_opt(api, handle, "gpu-hwdec-interop", "auto");
         let _ = mpv_set_opt(api, handle, "vd-lavc-software-fallback", "yes");
+        let _ = mpv_set_opt(api, handle, "vd-lavc-threads", "0");
         let _ = mpv_set_opt(api, handle, "force-seekable", "yes");
         let _ = mpv_set_opt(api, handle, "volume-max", "200");
         // Bound the demuxer cache: keeps >=20 s lookahead without ballooning RSS.
-        let _ = mpv_set_opt(api, handle, "demuxer-max-bytes", "48MiB");
-        let _ = mpv_set_opt(api, handle, "demuxer-max-back-bytes", "16MiB");
+        let _ = mpv_set_opt(api, handle, "demuxer-max-bytes", "36MiB");
+        let _ = mpv_set_opt(api, handle, "demuxer-max-back-bytes", "12MiB");
         // Keep the network cache in memory only and bounded: a long-running
         // stream must not grow its cache indefinitely.
         let _ = mpv_set_opt(api, handle, "cache", "auto");
         let _ = mpv_set_opt(api, handle, "cache-on-disk", "no");
         let _ = mpv_set_opt(api, handle, "demuxer-readahead-secs", "20");
         let _ = mpv_set_opt(api, handle, "audio-buffer", "0.5");
-        let _ = mpv_set_opt(api, handle, "sub-ass-override", "no");
+        let _ = mpv_set_opt(api, handle, "sub-ass-override", "yes");
         let _ = mpv_set_opt(api, handle, "audio-channels", "auto");
 
         if let Some(secs) = start_secs

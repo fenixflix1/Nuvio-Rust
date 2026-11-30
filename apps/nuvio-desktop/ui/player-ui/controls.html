@@ -126,6 +126,12 @@
     <symbol id="icon-lock-open" viewBox="0 0 24 24">
       <path d="M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm6-9h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6h1.9c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm0 12H6V10h12v10z" fill="currentColor"/>
     </symbol>
+    <symbol id="icon-chevron-right" viewBox="0 0 24 24">
+      <path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z"/>
+    </symbol>
+    <symbol id="icon-chevron-left" viewBox="0 0 24 24">
+      <path d="M15.41 16.59 10.83 12l4.58-4.59L14 6l-6 6 6 6z"/>
+    </symbol>
   </svg>
 
   <div class="player" id="playerRoot" tabindex="-1">
@@ -135,6 +141,33 @@
     <button class="pip-lock-badge" id="pipLockBadge" type="button" aria-label="Unlock player controls" hidden>
       <svg><use href="#icon-lock-open"></use></svg>
     </button>
+    <section class="touch-locked-overlay" id="touchLockedOverlay" aria-hidden="true" hidden>
+      <div class="touch-locked-gradient"></div>
+      <div class="touch-locked-center">
+        <button class="touch-locked-button" id="touchUnlockButton" type="button" aria-label="Desbloquear controles">
+          <svg><use href="#icon-lock"></use></svg>
+        </button>
+        <div class="touch-locked-label" id="touchLockedLabel">Toque para desbloquear</div>
+      </div>
+      <div class="touch-locked-bottom">
+        <div class="touch-locked-track"><div class="touch-locked-fill" id="touchLockedProgress"></div></div>
+        <div class="touch-locked-time" id="touchLockedTime">00:00 / 00:00</div>
+      </div>
+    </section>
+    <section class="gesture-overlay" id="gestureOverlay" aria-hidden="true">
+      <div class="gesture-side-bar left" id="gestureSideBrightness" hidden>
+        <div class="gesture-side-value" id="gestureBrightnessValue">100</div>
+        <div class="gesture-side-track"><div class="gesture-side-fill" id="gestureBrightnessFill"></div></div>
+      </div>
+      <div class="gesture-side-bar right" id="gestureSideVolume" hidden>
+        <div class="gesture-side-value" id="gestureVolumeValue">100</div>
+        <div class="gesture-side-track"><div class="gesture-side-fill" id="gestureVolumeFill"></div></div>
+      </div>
+      <div class="gesture-seek-banner" id="gestureSeekBanner" hidden>
+        <span class="gesture-seek-time" id="gestureSeekTime">00:00</span>
+        <span class="gesture-seek-delta" id="gestureSeekDelta"></span>
+      </div>
+    </section>
     <section class="opening-overlay" id="openingOverlay" aria-label="Opening player" aria-hidden="true">
       <img class="opening-artwork" id="openingArtwork" alt="">
       <div class="opening-scrim"></div>
@@ -286,6 +319,7 @@
             <button class="action optional" id="episodesButton" data-command="episodes"><svg><use href="#icon-episodes"></use></svg><span id="episodesLabel">Episodes</span></button>
             <button class="action optional" id="chaptersButton" data-command="chapters" hidden><svg><use href="#icon-chapters"></use></svg><span id="chaptersLabel">Chapters</span></button>
             <button class="action optional" id="streamInfoButton" data-command="streamInfo"><svg><use href="#icon-info"></use></svg><span id="streamInfoLabel">Stream info</span></button>
+            <button class="action mobile-more-action" id="moreActionsButton" type="button" aria-label="Mais ações" hidden><svg><use id="moreActionsIcon" href="#icon-chevron-right"></use></svg></button>
           </div>
           <div class="playback-status">
             <div class="volume-control" id="volumeControl" aria-label="Volume">
@@ -316,7 +350,14 @@
       </section>
       <section class="modal-layer player-rail-modal" id="subtitleModal" aria-label="Subtitles" hidden>
         <div class="track-panel subtitle-rail-panel">
-          <div class="track-header" id="subtitlePanelTitle">Subtitles</div>
+          <div class="track-header-row subtitle-modal-header-row">
+            <div class="track-header" id="subtitlePanelTitle">Subtitles</div>
+            <div class="subtitle-modal-tabs" id="subtitleModalTabs">
+              <button class="filter-chip subtitle-modal-tab selected" id="subtitleTabTracks" type="button">Faixas</button>
+              <button class="filter-chip subtitle-modal-tab" id="subtitleTabStyle" type="button">Estilo</button>
+              <button class="panel-button subtitle-modal-close" id="subtitleModalClose" type="button">Fechar</button>
+            </div>
+          </div>
           <div class="subtitle-rails">
             <section class="subtitle-rail subtitle-language-rail">
               <div class="subtitle-rail-title" id="subtitleLanguageRailTitle">Languages</div>

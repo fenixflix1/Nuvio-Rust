@@ -95,7 +95,16 @@ function sortLibraryStatusItems(list, sortF) {
 }
 
 // Seções por status. "Assistindo" só aparece quando existe algo assistindo.
-function renderLibraryStatusSections(items, { containerClass = 'shelf-row', previewLimit = Infinity, sortF = 'recent' } = {}) {
+function renderLibraryStatusSections(
+  items,
+  {
+    containerClass = 'shelf-row',
+    previewLimit = Infinity,
+    sortF = 'recent',
+    showViewAll = false,
+    statusFilter = 'all',
+  } = {},
+) {
   const buckets = LIBRARY_STATUS_DEFS.map((def) => ({ def, list: [] }));
   for (const item of items) {
     const status = libraryItemStatus(item);
@@ -104,10 +113,11 @@ function renderLibraryStatusSections(items, { containerClass = 'shelf-row', prev
   }
 
   return buckets
-    .filter((bucket) => bucket.list.length > 0 && (bucket.def.id !== 'watching' || bucket.list.length > 0))
+    .filter((bucket) => bucket.list.length > 0 && (statusFilter === 'all' || bucket.def.id === statusFilter))
     .map((bucket) => {
       const list = sortLibraryStatusItems(bucket.list, sortF);
       const visible = list.slice(0, previewLimit);
+      const hasViewAll = showViewAll && list.length > previewLimit;
       return `
         <section class="library-shelf-section library-status-section" data-library-status-section="${bucket.def.id}">
           <div class="library-shelf-header">
@@ -116,6 +126,11 @@ function renderLibraryStatusSections(items, { containerClass = 'shelf-row', prev
               ${esc(bucket.def.label)}
               <span class="library-status-count">${list.length}</span>
             </h3>
+            ${hasViewAll ? `
+              <button type="button" class="view-all-pill" data-lib-status-viewall="${bucket.def.id}" title="Ver todos em grade">
+                <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M8.59 16.59L13.17 12L8.59 7.41L10 6l6 6l-6 6z"/></svg>
+              </button>
+            ` : ''}
           </div>
           <div class="${containerClass}">${visible.map(libraryItemToCard).join('')}</div>
         </section>

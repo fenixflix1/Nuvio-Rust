@@ -13,8 +13,8 @@ pub struct Sample {
     pub total_mb: f64,
 }
 
-const HISTORY_LEN: usize = 360; // one hour at 10 s per sample
-const SAMPLE_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+const HISTORY_LEN: usize = 120; // one hour at 30 s per sample
+const SAMPLE_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 
 static HISTORY: LazyLock<Mutex<VecDeque<Sample>>> =
     LazyLock::new(|| Mutex::new(VecDeque::with_capacity(HISTORY_LEN)));
@@ -183,22 +183,8 @@ fn round1(value: f64) -> f64 {
 }
 
 #[cfg(target_os = "linux")]
-fn collect_linux(window_ms: u64) -> RuntimeMetrics {
-    use std::collections::{HashMap, HashSet};
-
-    let root = std::process::id();
-    let mut parents: HashMap<u32, u32> = HashMap::new();
-    if let Ok(entries) = std::fs::read_dir("/proc") {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let Some(pid) = name.to_str().and_then(|n| n.parse::<u32>().ok()) else {
-                continue;
-            };
-            if let Some((ppid, _, _, _)) = read_stat(pid) {
-                parents.insert(pid, ppid);
-            }
-        }
-    }
+fn collect_children_from_proc_tasks(root: u32) -> Vec<u32> {
+    use std::collections::HashSet;
 
     let mut pids = vec![root];
     let mut seen: HashSet<u32> = HashSet::from([root]);
@@ -206,9 +192,57 @@ fn collect_linux(window_ms: u64) -> RuntimeMetrics {
     while index < pids.len() {
         let parent = pids[index];
         index += 1;
-        for (&pid, &ppid) in &parents {
-            if ppid == parent && seen.insert(pid) {
-                pids.push(pid);
+        let Ok(tasks) = std::fs::read_dir(format!("/proc/{parent}/task")) else {
+            continue;
+        };
+        for entry in tasks.flatten() {
+            let children_path = entry.path().join("children");
+            let Ok(raw) = std::fs::read_to_string(children_path) else {
+                continue;
+            };
+            for token in raw.split_whitespace() {
+                if let Ok(child) = token.parse::<u32>()
+                    && seen.insert(child)
+                {
+                    pids.push(child);
+                }
+            }
+        }
+    }
+    pids
+}
+
+#[cfg(target_os = "linux")]
+fn collect_linux(window_ms: u64) -> RuntimeMetrics {
+    use std::collections::{HashMap, HashSet};
+
+    let root = std::process::id();
+    let mut pids = collect_children_from_proc_tasks(root);
+    // Fallback to scanning /proc only when invoked explicitly (`window_ms > 0`) and
+    // `/proc/<pid>/task/*/children` returned only the root process.
+    if pids.len() <= 1 && window_ms > 0 {
+        let mut parents: HashMap<u32, u32> = HashMap::new();
+        if let Ok(entries) = std::fs::read_dir("/proc") {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let Some(pid) = name.to_str().and_then(|n| n.parse::<u32>().ok()) else {
+                    continue;
+                };
+                if let Some((ppid, _, _, _)) = read_stat(pid) {
+                    parents.insert(pid, ppid);
+                }
+            }
+        }
+
+        let mut seen: HashSet<u32> = HashSet::from([root]);
+        let mut index = 0;
+        while index < pids.len() {
+            let parent = pids[index];
+            index += 1;
+            for (&pid, &ppid) in &parents {
+                if ppid == parent && seen.insert(pid) {
+                    pids.push(pid);
+                }
             }
         }
     }

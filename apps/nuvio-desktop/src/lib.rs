@@ -118,6 +118,9 @@ fn default_cw_style() -> String {
 fn default_episode_card_style() -> String {
     "horizontal".to_string()
 }
+fn default_library_style() -> String {
+    "mobile".to_string()
+}
 
 /// Junta o idioma preferido e o secundário numa única lista de prioridade do mpv.
 fn join_lang_prefs(primary: &str, secondary: &str) -> String {
@@ -316,6 +319,9 @@ struct DesktopSettings {
     /// "horizontal" (cartões) ou "list" (lista) para os episódios.
     #[serde(default = "default_episode_card_style")]
     episode_card_style: String,
+    /// "mobile" (igual Android / NuvioMobile) ou "classic" (clássico desktop).
+    #[serde(default = "default_library_style")]
+    library_style: String,
 }
 
 impl Default for DesktopSettings {
@@ -368,6 +374,7 @@ impl Default for DesktopSettings {
             detail_sections: Vec::new(),
             detail_hidden_sections: Vec::new(),
             episode_card_style: default_episode_card_style(),
+            library_style: default_library_style(),
         }
     }
 }
@@ -894,6 +901,29 @@ async fn pull_account_collections(state: State<'_, AppState>) -> Result<Vec<Valu
         Some(Value::Array(collections)) => Ok(collections.clone()),
         _ => Err("O servidor retornou coleções em um formato inválido.".into()),
     }
+}
+
+#[tauri::command]
+async fn push_account_collections(
+    state: State<'_, AppState>,
+    collections: Vec<Value>,
+) -> Result<(), String> {
+    let Some(session) = load_session_inner(&state.kv) else {
+        return Err("Entre na sua conta Nuvio para sincronizar coleções.".into());
+    };
+    let client = current_supabase(&state).ok_or("Servidor da conta indisponível.")?;
+    client.import_session(session);
+    let _: Value = client
+        .rpc(
+            "sync_push_collections",
+            &serde_json::json!({
+                "p_profile_id": active_profile_idx(&state.kv),
+                "p_collections_json": collections,
+            }),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 fn now_unix_secs() -> u64 {
@@ -2569,39 +2599,47 @@ fn player_set_bounds(
 
 /// Fixa a orientação da Activity no Android (o WebView não implementa
 /// `screen.orientation.lock`, então o botão "Girar" precisava disso).
-/// `mode`: `landscape` | `portrait` | `auto`. Retorna `false` fora do Android.
+/// `mode`: `landscape` | `portrait` | `user` | `unspecified` | `auto`. Retorna `false` fora do Android.
 #[tauri::command]
-fn player_set_orientation(app: AppHandle, mode: String) -> Result<bool, String> {
+async fn player_set_orientation(window: WebviewWindow, mode: String) -> Result<bool, String> {
     #[cfg(target_os = "android")]
     {
         // Valores de android.content.pm.ActivityInfo.
+        // Usa window.with_webview().jni_handle() porque ndk_context::android_context()
+        // no tao/tauri aponta para ApplicationContext, e não para a Activity.
         let requested: i32 = match mode.as_str() {
-            "landscape" => 6, // SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            "portrait" => 7,  // SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            _ => 4,           // SCREEN_ORIENTATION_SENSOR (segue o sensor)
+            "landscape" => 6,   // SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            "portrait" => 7,    // SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            "user" => 2,        // SCREEN_ORIENTATION_USER
+            _ => -1,            // SCREEN_ORIENTATION_UNSPECIFIED (respeita trava/sensor fora do player)
         };
-        app.run_on_main_thread(move || {
-            let ctx = ndk_context::android_context();
-            let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }) else {
-                return;
-            };
-            let Ok(mut env) = vm.attach_current_thread() else {
-                return;
-            };
-            let activity = unsafe { jni::objects::JObject::from_raw(ctx.context().cast()) };
-            let _ = env.call_method(
-                &activity,
-                "setRequestedOrientation",
-                "(I)V",
-                &[jni::objects::JValue::Int(requested)],
-            );
-        })
-        .map_err(|e| e.to_string())?;
-        return Ok(true);
+        let (tx, rx) = std::sync::mpsc::channel::<bool>();
+        if let Err(err) = window.with_webview(move |wv| {
+            wv.jni_handle().exec(move |env, activity, _webview| {
+                let ok = !activity.is_null()
+                    && env
+                        .call_method(
+                            activity,
+                            "setRequestedOrientation",
+                            "(I)V",
+                            &[jni::objects::JValue::Int(requested)],
+                        )
+                        .is_ok();
+                if env.exception_check().unwrap_or(false) {
+                    let _ = env.exception_clear();
+                }
+                let _ = tx.send(ok);
+            });
+        }) {
+            return Err(err.to_string());
+        }
+        return Ok(rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap_or(false));
     }
     #[cfg(not(target_os = "android"))]
     {
-        let _ = (app, mode);
+        let _ = (window, mode);
         Ok(false)
     }
 }
@@ -2609,78 +2647,94 @@ fn player_set_orientation(app: AppHandle, mode: String) -> Result<bool, String> 
 /// Entra no Picture-in-Picture **do Android** (janela do sistema, sobre outros apps).
 /// O mini player interno continua sendo o fallback no desktop. Retorna `false` fora do Android.
 #[tauri::command]
-fn player_enter_pip(app: AppHandle) -> Result<bool, String> {
+async fn player_enter_pip(window: WebviewWindow) -> Result<bool, String> {
     #[cfg(target_os = "android")]
     {
-        app.run_on_main_thread(move || {
-            let ctx = ndk_context::android_context();
-            let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }) else {
-                return;
-            };
-            let Ok(mut env) = vm.attach_current_thread() else {
-                return;
-            };
-            let activity = unsafe { jni::objects::JObject::from_raw(ctx.context().cast()) };
+        let (tx, rx) = std::sync::mpsc::channel::<bool>();
+        if let Err(err) = window.with_webview(move |wv| {
+            wv.jni_handle().exec(move |env, activity, _webview| {
+                let mut entered = false;
+                if !activity.is_null() {
+                    // API 26+ aceita PictureInPictureParams com proporção 16:9.
+                    let sdk = env
+                        .find_class("android/os/Build$VERSION")
+                        .and_then(|class| {
+                            env.get_static_field(&class, "SDK_INT", "I")
+                                .map(|value| value.i().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if env.exception_check().unwrap_or(false) {
+                        let _ = env.exception_clear();
+                    }
 
-            // API 26+ aceita PictureInPictureParams com proporção 16:9.
-            let sdk = env
-                .find_class("android/os/Build$VERSION")
-                .and_then(|class| {
-                    env.get_static_field(&class, "SDK_INT", "I")
-                        .map(|value| value.i().unwrap_or(0))
-                })
-                .unwrap_or(0);
+                    if sdk >= 26 {
+                        let added = (|| -> jni::errors::Result<bool> {
+                            let ratio = env.new_object(
+                                "android/util/Rational",
+                                "(II)V",
+                                &[jni::objects::JValue::Int(16), jni::objects::JValue::Int(9)],
+                            )?;
+                            let builder = env.new_object(
+                                "android/app/PictureInPictureParams$Builder",
+                                "()V",
+                                &[],
+                            )?;
+                            let _ = env.call_method(
+                                &builder,
+                                "setAspectRatio",
+                                "(Landroid/util/Rational;)Landroid/app/PictureInPictureParams$Builder;",
+                                &[jni::objects::JValue::Object(&ratio)],
+                            )?;
+                            let params = env
+                                .call_method(
+                                    &builder,
+                                    "build",
+                                    "()Landroid/app/PictureInPictureParams;",
+                                    &[],
+                                )?
+                                .l()?;
+                            env.call_method(
+                                activity,
+                                "enterPictureInPictureMode",
+                                "(Landroid/app/PictureInPictureParams;)Z",
+                                &[jni::objects::JValue::Object(&params)],
+                            )?
+                            .z()
+                        })();
+                        match added {
+                            Ok(val) => entered = val,
+                            Err(_) => {
+                                if env.exception_check().unwrap_or(false) {
+                                    let _ = env.exception_clear();
+                                }
+                            }
+                        }
+                    }
 
-            if sdk >= 26 {
-                let added = (|| -> jni::errors::Result<()> {
-                    let ratio = env.new_object(
-                        "android/util/Rational",
-                        "(II)V",
-                        &[jni::objects::JValue::Int(16), jni::objects::JValue::Int(9)],
-                    )?;
-                    let builder = env.new_object(
-                        "android/app/PictureInPictureParams$Builder",
-                        "()V",
-                        &[],
-                    )?;
-                    env.call_method(
-                        &builder,
-                        "setAspectRatio",
-                        "(Landroid/util/Rational;)Landroid/app/PictureInPictureParams$Builder;",
-                        &[jni::objects::JValue::Object(&ratio)],
-                    )?;
-                    let params = env
-                        .call_method(
-                            &builder,
-                            "build",
-                            "()Landroid/app/PictureInPictureParams;",
-                            &[],
-                        )?
-                        .l()?;
-                    env.call_method(
-                        &activity,
-                        "enterPictureInPictureMode",
-                        "(Landroid/app/PictureInPictureParams;)Z",
-                        &[jni::objects::JValue::Object(&params)],
-                    )?;
-                    Ok(())
-                })();
-                if added.is_ok() {
-                    return;
+                    // API 24/25 (ou falha do builder): método sem parâmetros.
+                    if !entered && sdk >= 24 {
+                        let fallback = env
+                            .call_method(activity, "enterPictureInPictureMode", "()Z", &[])
+                            .and_then(|v| v.z())
+                            .unwrap_or(false);
+                        if env.exception_check().unwrap_or(false) {
+                            let _ = env.exception_clear();
+                        }
+                        entered = fallback;
+                    }
                 }
-                let _ = env.exception_clear();
-            }
-
-            // API 24/25 (ou falha do builder): método sem parâmetros.
-            let _ = env.call_method(&activity, "enterPictureInPictureMode", "()Z", &[]);
-            let _ = env.exception_clear();
-        })
-        .map_err(|e| e.to_string())?;
-        return Ok(true);
+                let _ = tx.send(entered);
+            });
+        }) {
+            return Err(err.to_string());
+        }
+        return Ok(rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap_or(false));
     }
     #[cfg(not(target_os = "android"))]
     {
-        let _ = app;
+        let _ = window;
         Ok(false)
     }
 }
@@ -3288,6 +3342,169 @@ fn resolve_mpv_binary(configured: &str) -> String {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct GtkWalkCtx {
+    is_a: unsafe extern "C" fn(*mut std::ffi::c_void, usize) -> i32,
+    forall: unsafe extern "C" fn(
+        *mut std::ffi::c_void,
+        unsafe extern "C" fn(*mut std::ffi::c_void, *mut std::ffi::c_void),
+        *mut std::ffi::c_void,
+    ),
+    webview_type: usize,
+    container_type: usize,
+    found: Vec<*mut std::ffi::c_void>,
+}
+
+#[cfg(target_os = "linux")]
+unsafe extern "C" fn collect_gtk_webviews(widget: *mut std::ffi::c_void, out: *mut std::ffi::c_void) {
+    let ctx = unsafe { &mut *(out as *mut GtkWalkCtx) };
+    if unsafe { (ctx.is_a)(widget, ctx.webview_type) } != 0 {
+        ctx.found.push(widget);
+    }
+    if unsafe { (ctx.is_a)(widget, ctx.container_type) } != 0 {
+        unsafe { (ctx.forall)(widget, collect_gtk_webviews, out) };
+    }
+}
+
+/// Switches WebKitGTK from desktop-browser page caching to lean document-viewer
+/// mode so decoded poster/backdrop bitmaps do not balloon RSS toward 1 GB.
+#[cfg(target_os = "linux")]
+fn tune_linux_webkit_memory() {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    struct GList {
+        data: *mut c_void,
+        next: *mut GList,
+        _prev: *mut GList,
+    }
+
+    let Ok(gtk) = (unsafe { libloading::Library::new("libgtk-3.so.0") }) else {
+        return;
+    };
+    let Ok(gobj) = (unsafe { libloading::Library::new("libgobject-2.0.so.0") }) else {
+        return;
+    };
+    let Ok(glib) = (unsafe { libloading::Library::new("libglib-2.0.so.0") }) else {
+        return;
+    };
+    let Ok(wk) = (unsafe { libloading::Library::new("libwebkit2gtk-4.1.so.0") }) else {
+        return;
+    };
+
+    unsafe {
+        let Ok(list_toplevels) = gtk.get::<unsafe extern "C" fn() -> *mut GList>(b"gtk_window_list_toplevels\0") else {
+            return;
+        };
+        let Ok(container_type_fn) = gtk.get::<unsafe extern "C" fn() -> usize>(b"gtk_container_get_type\0") else {
+            return;
+        };
+        let Ok(container_forall) = gtk.get::<unsafe extern "C" fn(
+            *mut c_void,
+            unsafe extern "C" fn(*mut c_void, *mut c_void),
+            *mut c_void,
+        )>(b"gtk_container_forall\0") else {
+            return;
+        };
+        let Ok(is_a) = gobj.get::<unsafe extern "C" fn(*mut c_void, usize) -> i32>(b"g_type_check_instance_is_a\0") else {
+            return;
+        };
+        let Ok(g_list_free) = glib.get::<unsafe extern "C" fn(*mut GList)>(b"g_list_free\0") else {
+            return;
+        };
+        let Ok(wv_type_fn) = wk.get::<unsafe extern "C" fn() -> usize>(b"webkit_web_view_get_type\0") else {
+            return;
+        };
+        let Ok(wv_get_ctx) = wk.get::<unsafe extern "C" fn(*mut c_void) -> *mut c_void>(b"webkit_web_view_get_context\0") else {
+            return;
+        };
+        let Ok(ctx_set_cache) = wk.get::<unsafe extern "C" fn(*mut c_void, i32)>(b"webkit_web_context_set_cache_model\0") else {
+            return;
+        };
+        let Ok(wv_get_settings) = wk.get::<unsafe extern "C" fn(*mut c_void) -> *mut c_void>(b"webkit_web_view_get_settings\0") else {
+            return;
+        };
+        let Ok(settings_page_cache) = wk.get::<unsafe extern "C" fn(*mut c_void, i32)>(b"webkit_settings_set_enable_page_cache\0") else {
+            return;
+        };
+
+        let mut ctx = GtkWalkCtx {
+            is_a: *is_a,
+            forall: *container_forall,
+            webview_type: wv_type_fn(),
+            container_type: container_type_fn(),
+            found: Vec::new(),
+        };
+
+        let list = list_toplevels();
+        let mut node = list;
+        while !node.is_null() {
+            let win = (*node).data;
+            if !win.is_null() {
+                collect_gtk_webviews(win, (&raw mut ctx).cast());
+            }
+            node = (*node).next;
+        }
+        g_list_free(list);
+
+        // Enforce WebKitGTK memory pressure thresholds so the main WebKitWebProcess
+        // reclaims decoded image bitmaps & JSC heap promptly instead of climbing past 1 GB.
+        let pressure_fns = (
+            wk.get::<unsafe extern "C" fn(*mut c_void) -> *mut c_void>(b"webkit_web_context_get_website_data_manager\0").ok(),
+            wk.get::<unsafe extern "C" fn() -> *mut c_void>(b"webkit_memory_pressure_settings_new\0").ok(),
+            wk.get::<unsafe extern "C" fn(*mut c_void, u32)>(b"webkit_memory_pressure_settings_set_memory_limit\0").ok(),
+            wk.get::<unsafe extern "C" fn(*mut c_void, f64)>(b"webkit_memory_pressure_settings_set_strict_threshold\0").ok(),
+            wk.get::<unsafe extern "C" fn(*mut c_void, f64)>(b"webkit_memory_pressure_settings_set_conservative_threshold\0").ok(),
+            wk.get::<unsafe extern "C" fn(*mut c_void, f64)>(b"webkit_memory_pressure_settings_set_poll_interval\0").ok(),
+            wk.get::<unsafe extern "C" fn(*mut c_void, *mut c_void)>(b"webkit_website_data_manager_set_memory_pressure_settings\0").ok(),
+            wk.get::<unsafe extern "C" fn(*mut c_void)>(b"webkit_memory_pressure_settings_free\0").ok(),
+        );
+
+        for wv in ctx.found {
+            let web_ctx = wv_get_ctx(wv);
+            if !web_ctx.is_null() {
+                // WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER == 0
+                ctx_set_cache(web_ctx, 0);
+                if let (
+                    Some(get_dm),
+                    Some(mps_new),
+                    Some(mps_limit),
+                    Some(mps_strict),
+                    Some(mps_cons),
+                    Some(mps_poll),
+                    Some(dm_set_mps),
+                    Some(mps_free),
+                ) = &pressure_fns
+                {
+                    let dm = get_dm(web_ctx);
+                    if !dm.is_null() {
+                        let mps = mps_new();
+                        if !mps.is_null() {
+                            mps_limit(mps, 320);
+                            mps_strict(mps, 0.72);
+                            mps_cons(mps, 0.48);
+                            mps_poll(mps, 3.0);
+                            dm_set_mps(dm, mps);
+                            mps_free(mps);
+                        }
+                    }
+                }
+            }
+            let settings = wv_get_settings(wv);
+            if !settings.is_null() {
+                settings_page_cache(settings, 0);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn trim_memory() {
+    #[cfg(not(target_os = "android"))]
+    player::trim_process_heap();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(not(target_os = "android"))]
@@ -3347,6 +3564,12 @@ pub fn run() {
                 party: Arc::new(party::PartyRuntime::new()),
             };
             app.manage(state);
+            #[cfg(target_os = "linux")]
+            if let Some(main_win) = app.get_webview_window("main") {
+                let _ = main_win.with_webview(|_| {
+                    tune_linux_webkit_memory();
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -3371,6 +3594,7 @@ pub fn run() {
             library_status_map,
             set_library_status,
             pull_account_collections,
+            push_account_collections,
             start_continue_watching,
             start_home_catalogs,
             load_catalog_page,
@@ -3379,6 +3603,7 @@ pub fn run() {
             discord::discord_presence,
             discord::discord_probe,
             runtime_metrics,
+            trim_memory,
             party::party_create,
             party::party_join,
             party::party_preview,

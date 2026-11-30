@@ -23,10 +23,22 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": ["msi"],
+    "publisher": "Nuvio",
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
+      },
+      "bundleVCRuntime": true,
+      "wix": {
+        "upgradeCode": "6b6f9a6e-5d72-4c88-a731-2f5a9f0c11b0"
+      }
+    }
   }
 }
