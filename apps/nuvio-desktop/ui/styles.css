@@ -1723,6 +1723,9 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus-ring); }
   margin-bottom: 10px;
 }
 .meta-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 6px;
@@ -1730,6 +1733,36 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus-ring); }
   font-size: 12px;
   color: var(--text-primary);
 }
+/* Logos das avaliações (paridade com os badges do NuvioMobile) */
+.meta-badge-logo {
+  display: block;
+  height: 14px;
+  width: 14px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+img.meta-badge-logo { width: auto; }
+.meta-badge-value { font-weight: 700; letter-spacing: 0.1px; }
+.meta-badge-name { color: var(--text-secondary); }
+.meta-badge-metacritic { padding: 2px; border-radius: 8px; }
+.meta-badge-score {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+}
+.meta-badge.is-good .meta-badge-score { background: #2E7D32; }
+.meta-badge.is-mixed .meta-badge-score { background: #B28704; }
+.meta-badge.is-bad .meta-badge-score { background: #B3261E; }
+.meta-badge.is-good .meta-badge-value { color: #6BD37A; }
+.meta-badge.is-mixed .meta-badge-value { color: #F5C518; }
+.meta-badge.is-bad .meta-badge-value { color: #FF7A6E; }
 .detail-genres {
   font-size: 13px;
   font-weight: 600;
@@ -5187,6 +5220,14 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
 
 /* Integrações → Serviços conectados (sub-página) */
 .nv-title-with-back { display: flex; align-items: center; gap: 14px; }
+/* Poster Card Style (Ajustes → Layout → Poster Card Style) */
+body[data-poster-size="compact"] .poster-card { width: 148px; contain-intrinsic-size: 148px 222px; }
+body[data-poster-size="large"] .poster-card { width: 208px; contain-intrinsic-size: 208px 312px; }
+body[data-poster-size="compact"] .poster-grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); }
+body[data-poster-size="large"] .poster-grid { grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); }
+body[data-poster-radius="square"] .poster-img-wrap { border-radius: 2px; }
+body[data-poster-radius="pill"] .poster-img-wrap { border-radius: 22px; }
+
 .nv-link-row { width: 100%; background: transparent; border: 0; color: inherit; font: inherit; text-align: left; }
 .nv-sheet > .nv-link-row { border-top: 1px solid rgb(255 255 255 / 6%); }
 .nv-link-row:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }

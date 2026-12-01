@@ -12,6 +12,30 @@ fn profile_key(state: &AppState) -> String {
     format!("simkl/{user}/{}", active_profile_idx(&state.kv))
 }
 
+/// Traduz os erros mais comuns do Simkl para algo acionável na UI.
+/// O `body` agora carrega o JSON de erro do Simkl (`error`/`code`/`message`).
+fn describe_simkl_error(err: nuvio_core::integrations::IntegrationError) -> String {
+    if let nuvio_core::integrations::IntegrationError::Api { status, ref body } = err {
+        let lower = body.to_ascii_lowercase();
+        if lower.contains("unauthorized_client") {
+            return "Esse Client ID é de um app OAuth 2.0 (AUTH V2) e o Nuvio usa o fluxo de PIN (AUTH V1). Crie um app do tipo PIN em simkl.com/settings/developer e use esse Client ID.".into();
+        }
+        if lower.contains("max_items") {
+            return "O Simkl recusou a sincronização por tamanho (max_items): a biblioteca é grande demais para uma resposta só. Tente de novo em alguns minutos.".into();
+        }
+        if status == 401 || lower.contains("user_token_failed") {
+            return "Sessão do Simkl expirou. Clique em Desconectar e conecte a conta novamente.".into();
+        }
+        if lower.contains("empty_field") || lower.contains("wrong_parameter") {
+            return format!("O Simkl recusou o pedido (HTTP 400): {body}");
+        }
+        if lower.contains("rate_limit") {
+            return "O Simkl ainda está processando a última gravação. Tente de novo em alguns segundos.".into();
+        }
+    }
+    err.to_string()
+}
+
 fn client_id(saved: Option<String>) -> String {
     saved
         .filter(|v| !v.trim().is_empty())
@@ -68,7 +92,7 @@ pub async fn simkl_action(
         return Err("Informe o Client ID do aplicativo Simkl.".into());
     }
     let api = SimklClient::new(&id).map_err(|e| e.to_string())?;
-    let fail = |e: nuvio_core::integrations::IntegrationError| e.to_string();
+    let fail = describe_simkl_error;
     match action.as_str() {
         "connect" => {
             let pin = api.request_pin().await.map_err(fail)?;
@@ -98,14 +122,9 @@ pub async fn simkl_action(
                 return Err("O PIN expirou.".into());
             }
             if let Some(token) = pin["access_token"].as_str().filter(|s| !s.is_empty()) {
+                // `/users/settings` é GET (POST devolve 405, antes ignorado em silêncio).
                 let user = api
-                    .request(
-                        Method::POST,
-                        "/users/settings",
-                        Some(token),
-                        &[],
-                        Some(&json!({})),
-                    )
+                    .request(Method::GET, "/users/settings", Some(token), &[], None)
                     .await
                     .ok();
                 if get("pending_pin")?.as_deref() != Some(&code) {

@@ -648,6 +648,10 @@ document.querySelector('[data-settings-sec="collections"]')?.addEventListener('c
   syncCollectionsEditor();
   collectionsSettingsStatus('');
 });
+document.getElementById('btn-open-collections')?.addEventListener('click', () => {
+  syncCollectionsEditor();
+  collectionsSettingsStatus('');
+});
 
 document.getElementById('btn-save-collections-json')?.addEventListener('click', async () => {
   const area = document.getElementById('collections-json');

@@ -241,6 +241,17 @@ struct DesktopSettings {
     nav_mode: String,
     #[serde(default = "default_true_val")]
     show_hero: bool,
+    /// Catálogos ocultos na Home (chave `addon_id:tipo:id_catalogo`).
+    #[serde(default)]
+    home_hidden_sections: Vec<String>,
+    /// Ordem das linhas da Home (chaves `addon_id:tipo:id_catalogo`).
+    /// O que não estiver listado mantém a ordem dos addons, depois destes.
+    #[serde(default)]
+    home_section_order: Vec<String>,
+    /// Catálogo usado no hero (chave `addon_id:tipo:id_catalogo`).
+    /// Vazio ou "auto" = primeira linha da Home.
+    #[serde(default)]
+    home_hero_source: String,
     #[serde(default = "default_cw_style")]
     cw_style: String,
     #[serde(default)]
@@ -339,6 +350,9 @@ impl Default for DesktopSettings {
             nav_style: default_nav_style(),
             nav_mode: default_nav_mode(),
             show_hero: true,
+            home_hidden_sections: Vec::new(),
+            home_section_order: Vec::new(),
+            home_hero_source: String::new(),
             cw_style: default_cw_style(),
             blur_unwatched_episodes: false,
             hover_preview_enabled: true,
@@ -969,36 +983,60 @@ async fn start_home_catalogs(
     let profile_idx = active_profile_idx(&state.kv);
     let addons = load_addons_inner(&state.kv)?;
     let enabled_addons = addons.iter().filter(|a| a.enabled).count();
-    let mut requests = Vec::new();
+    let settings = load_settings_inner(&state.kv);
+    let hidden_sections = settings.home_hidden_sections;
+    let preferred_order = settings.home_section_order;
+
+    // Ajustes → Layout → Home layout: escolhe quais catálogos aparecem e em que
+    // ordem. A chave é a mesma usada em `CatalogSection::key` (`addon:tipo:catalogo`).
+    let mut candidates: Vec<(String, AddonManifest, String, String, String)> = Vec::new();
     for addon in addons.into_iter().filter(|a| a.enabled) {
         for cat in &addon.manifest.catalogs {
             let search_only = cat.extra.iter().any(|e| e.name == "search" && e.is_required);
             if search_only {
                 continue;
             }
-            requests.push((
-                requests.len(),
+            let key = format!("{}:{}:{}", addon.manifest.id, cat.r#type, cat.id);
+            if hidden_sections.iter().any(|item| item == &key) {
+                continue;
+            }
+            candidates.push((
+                key,
                 addon.manifest.clone(),
                 cat.r#type.clone(),
                 cat.id.clone(),
                 cat.name.clone(),
             ));
-            if requests.len() >= 18 {
-                break;
-            }
-        }
-        if requests.len() >= 18 {
-            break;
         }
     }
+    // `sort_by_key` é estável: catálogos não listados ficam na ordem dos addons.
+    candidates.sort_by_key(|(key, ..)| {
+        preferred_order
+            .iter()
+            .position(|item| item == key)
+            .unwrap_or(usize::MAX)
+    });
+    let requests: Vec<(usize, String, AddonManifest, String, String, String)> = candidates
+        .into_iter()
+        .take(18)
+        .enumerate()
+        .map(|(order, (key, manifest, media_type, catalog_id, title))| {
+            (order, key, manifest, media_type, catalog_id, title)
+        })
+        .collect();
 
     let total = requests.len();
     let batch_gen = state.home_catalog_gen.fetch_add(1, Ordering::SeqCst) + 1;
-    let signature = requests
-        .iter()
-        .map(|(_, m, t, id, _)| format!("{}|{t}|{id}", m.transport_url))
-        .collect::<Vec<_>>()
-        .join(";");
+    let signature = format!(
+        "{}#{}#{}",
+        requests
+            .iter()
+            .map(|(_, _, m, t, id, _)| format!("{}|{t}|{id}", m.transport_url))
+            .collect::<Vec<_>>()
+            .join(";"),
+        preferred_order.join(","),
+        hidden_sections.join(",")
+    );
     let cache_key = home_catalog_cache_key(profile_idx);
     let cached_entry = if total > 0 {
         load_cached_home_catalogs(&state.cache, &cache_key).filter(|c| c.signature == signature && !c.sections.is_empty())
@@ -1051,7 +1089,7 @@ async fn start_home_catalogs(
     tokio::spawn(async move {
         let batch_started = std::time::Instant::now();
         let mut handles = Vec::with_capacity(total);
-        for (order, manifest, media_type, catalog_id, title) in requests {
+        for (order, key, manifest, media_type, catalog_id, title) in requests {
             let app_clone = app.clone();
             let http = shared_http.clone();
             let cache_for_task = cache_store.clone();
@@ -1089,7 +1127,7 @@ async fn start_home_catalogs(
                         let changed = catalog_items_changed(prev, &items);
                         let sec = CatalogSection {
                             order,
-                            key: format!("{}:{media_type}:{catalog_id}", manifest.id),
+                            key,
                             title: title.clone(),
                             addon_name: manifest.name.clone(),
                             manifest_url: manifest.transport_url.clone(),

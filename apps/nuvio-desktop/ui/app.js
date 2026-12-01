@@ -983,6 +983,27 @@ function writeHomeSnapshot() {
   }
 }
 
+// Ajustes → Layout → Home layout: define de qual catálogo vem o hero.
+// Vazio/"auto" = primeira linha da Home (comportamento antigo).
+function heroSectionAllowed(sec) {
+  const source = appSettings?.home_hero_source || 'auto';
+  if (!source || source === 'auto') return true;
+  return sec.key === source;
+}
+
+function applyHeroFromSection(sec) {
+  if (!heroSectionAllowed(sec)) return false;
+  const source = appSettings?.home_hero_source || 'auto';
+  const isAuto = !source || source === 'auto';
+  if (isAuto && heroItems.length) return false;
+  const candidates = (sec.items || []).filter((i) => i.banner || i.poster).slice(0, 8);
+  if (!candidates.length) return false;
+  heroItems = candidates;
+  heroIdx = 0;
+  renderHero();
+  return true;
+}
+
 function renderHomeSectionsChunked(shelvesContainer, sections, gen, onHeroReady) {
   if (!sections || !sections.length) return;
   const sorted = [...sections].sort((a, b) => a.order - b.order);
@@ -994,14 +1015,7 @@ function renderHomeSectionsChunked(shelvesContainer, sections, gen, onHeroReady)
     const sameContent = prev && catalogSectionDigest(prev) === catalogSectionDigest(sec);
     homeSectionsMap.set(sec.order, sec);
 
-    if (heroItems.length === 0) {
-      const candidates = sec.items.filter((i) => i.banner || i.poster).slice(0, 8);
-      if (candidates.length) {
-        heroItems = candidates;
-        renderHero();
-        if (onHeroReady) onHeroReady();
-      }
-    }
+    if (applyHeroFromSection(sec) && onHeroReady) onHeroReady();
 
     if (!sameContent || !shelvesContainer.querySelector(`.shelf-section[data-order="${sec.order}"]`)) {
       appendShelfOrdered(shelvesContainer, sec);
@@ -2031,14 +2045,7 @@ async function refreshHomeProgressive(force = false) {
     const sameContent = prev && catalogSectionDigest(prev) === catalogSectionDigest(sec);
     homeSectionsMap.set(sec.order, sec);
 
-    if (heroItems.length === 0) {
-      const candidates = sec.items.filter((i) => i.banner || i.poster).slice(0, 8);
-      if (candidates.length) {
-        heroItems = candidates;
-        renderHero();
-        logHeroOnce();
-      }
-    }
+    if (applyHeroFromSection(sec)) logHeroOnce();
 
     if (!sameContent || !shelvesContainer.querySelector(`.shelf-section[data-order="${sec.order}"]`)) {
       appendShelfOrdered(shelvesContainer, sec);
@@ -2049,6 +2056,10 @@ async function refreshHomeProgressive(force = false) {
     if (gen !== homeRunGen) return;
     document.getElementById('home-loading-note')?.remove();
     logUiTiming(`home: pronto em ${sinceHome()} ms (${homeSectionsMap.size} secoes)`);
+    // Home layout: remove linhas de catálogos ocultos/removidos que ficaram do snapshot.
+    shelvesContainer.querySelectorAll('.shelf-section').forEach((el) => {
+      if (!homeSectionsMap.has(Number(el.dataset.order))) el.remove();
+    });
     if (homeSectionsMap.size === 0) {
       renderEmptyHome(heroContainer, shelvesContainer);
     } else {
@@ -5467,6 +5478,19 @@ document.getElementById('btn-party-page-back')?.addEventListener('click', () => 
 document.getElementById('btn-open-group-session')?.addEventListener('click', openGroupSessionPage);
 document.getElementById('btn-open-connected-services')?.addEventListener('click', () => selectSettingsSection('cloud'));
 document.getElementById('btn-cloud-back')?.addEventListener('click', () => selectSettingsSection('connected'));
+document.getElementById('btn-open-home-layout')?.addEventListener('click', () => selectSettingsSection('home-layout'));
+document.getElementById('btn-home-layout-back')?.addEventListener('click', () => selectSettingsSection('layout'));
+document.getElementById('btn-open-collections')?.addEventListener('click', () => {
+  if (typeof syncCollectionsEditor === 'function') syncCollectionsEditor();
+  selectSettingsSection('collections');
+});
+document.getElementById('btn-collections-back')?.addEventListener('click', () => selectSettingsSection('layout'));
+document.getElementById('btn-open-continue-watching')?.addEventListener('click', () => selectSettingsSection('continue-watching'));
+document.getElementById('btn-continue-watching-back')?.addEventListener('click', () => selectSettingsSection('layout'));
+document.getElementById('btn-open-poster-card-style')?.addEventListener('click', () => selectSettingsSection('poster-card'));
+document.getElementById('btn-poster-card-back')?.addEventListener('click', () => selectSettingsSection('layout'));
+document.getElementById('btn-open-hover-preview')?.addEventListener('click', () => selectSettingsSection('hover-preview'));
+document.getElementById('btn-hover-preview-back')?.addEventListener('click', () => selectSettingsSection('layout'));
 
 let activePlayerCtx = null;
 
@@ -10026,6 +10050,7 @@ document.getElementById('btn-sign-out').addEventListener('click', async () => {
 function applySettingsToUi(s, patch = null) {
   appSettings = s;
   if (typeof renderDetailLayoutSettings === 'function') renderDetailLayoutSettings();
+  if (typeof renderHomeLayoutSettings === 'function') renderHomeLayoutSettings();
   if (!patch || patch.connected || patch.seekr) applyConnectedPreferences(s);
   if (patch?.services) applyServiceForm(s);
   const libSrcSelect = document.getElementById('library-source-select');
@@ -10396,6 +10421,7 @@ function renderAddonSummary(manifest) {
 
 function renderAddonsList(list) {
   initDiscoverFromAddons(list);
+  homeCatalogRegistry = buildHomeCatalogRegistry(list);
   document.getElementById('addons-stat-total').textContent = String(list.length);
   document.getElementById('addons-stat-active').textContent = String(list.filter((a) => a.enabled).length);
   document.getElementById('addons-stat-catalogs').textContent = String(
@@ -10504,12 +10530,196 @@ function renderAddonsList(list) {
       showToast('Addon removido.');
     });
   });
+
+  renderHomeLayoutSettings();
 }
 
 async function refreshAddons() {
   const list = await invoke('list_addons');
   renderAddonsList(list);
 }
+
+// --- HOME LAYOUT (Ajustes → Layout → Home layout) ---
+// Paridade com NuvioMobile: ordem das linhas, linhas ocultas e catálogo do hero.
+let homeCatalogRegistry = [];
+
+const HOME_ICON_UP = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 5l6 7h-4v7h-4v-7H6z"/></svg>';
+const HOME_ICON_DOWN = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 19l-6-7h4V5h4v7h4z"/></svg>';
+const HOME_ICON_EYE = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M12 5c-5 0-9 4.5-10 7 1 2.5 5 7 10 7s9-4.5 10-7c-1-2.5-5-7-10-7m0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8m0-2a2 2 0 1 0 0-4 2 2 0 0 0 0 4"/></svg>';
+const HOME_ICON_EYE_OFF = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M2 4.3 3.3 3 21 20.7 19.7 22l-2.6-2.6A11 11 0 0 1 12 20C7 20 3 15.5 2 13a12 12 0 0 1 4.2-5.1zM12 6c5 0 9 4.4 10 6.9a12 12 0 0 1-3 3.9L15.6 13a4 4 0 0 0-5.1-5.1L8.5 6.4A11 11 0 0 1 12 6"/></svg>';
+
+function buildHomeCatalogRegistry(list) {
+  const out = [];
+  for (const addon of list || []) {
+    if (!addon.enabled || !addon.manifest) continue;
+    for (const cat of addon.manifest.catalogs || []) {
+      if ((cat.extra || []).some((e) => e.name === 'search' && e.is_required)) continue;
+      const key = `${addon.manifest.id}:${cat.type}:${cat.id}`;
+      if (out.some((entry) => entry.key === key)) continue;
+      out.push({
+        key,
+        title: cat.name || cat.id,
+        type: cat.type,
+        addonName: addon.manifest.name || '',
+      });
+    }
+  }
+  return out;
+}
+
+function homeLayoutSettings() {
+  const s = appSettings || {};
+  const known = new Set(homeCatalogRegistry.map((entry) => entry.key));
+  const rawOrder = Array.isArray(s.home_section_order) ? s.home_section_order : [];
+  const order = rawOrder.filter((key) => known.has(key));
+  for (const entry of homeCatalogRegistry) {
+    if (!order.includes(entry.key)) order.push(entry.key);
+  }
+  const hidden = (Array.isArray(s.home_hidden_sections) ? s.home_hidden_sections : [])
+    .filter((key) => known.has(key));
+  const heroRaw = s.home_hero_source || 'auto';
+  const hero = heroRaw !== 'auto' && known.has(heroRaw) && !hidden.includes(heroRaw) ? heroRaw : 'auto';
+  return { order, hidden, hero };
+}
+
+function saveHomeLayoutPatch(patch) {
+  return persistSettingsPatch(patch).then(() => {
+    const status = document.getElementById('home-sections-status');
+    if (status) status.textContent = 'Salvo.';
+    // A ordem/visibilidade mudou: recarrega as linhas para refletir na Home.
+    heroItems = [];
+    heroIdx = 0;
+    return refreshHomeProgressive(true);
+  }).catch((error) => {
+    const status = document.getElementById('home-sections-status');
+    if (status) status.textContent = String(error);
+  });
+}
+
+function moveHomeSection(key, direction) {
+  const { order } = homeLayoutSettings();
+  const index = order.indexOf(key);
+  if (index < 0) return;
+  const target = direction === 'up' ? index - 1 : index + 1;
+  if (target < 0 || target >= order.length) return;
+  const next = [...order];
+  [next[index], next[target]] = [next[target], next[index]];
+  saveHomeLayoutPatch({ home_section_order: next }).then(renderHomeLayoutSettings);
+}
+
+function toggleHomeSection(key) {
+  const { hidden } = homeLayoutSettings();
+  const next = hidden.includes(key) ? hidden.filter((item) => item !== key) : [...hidden, key];
+  saveHomeLayoutPatch({ home_hidden_sections: next }).then(renderHomeLayoutSettings);
+}
+
+function renderHomeLayoutSettings() {
+  const list = document.getElementById('home-sections-list');
+  const heroSelect = document.getElementById('set-home-hero-source');
+  if (!list || !heroSelect) return;
+  const { order, hidden, hero } = homeLayoutSettings();
+  const defs = new Map(homeCatalogRegistry.map((entry) => [entry.key, entry]));
+
+  const heroOptions = ['<option value="auto">Automático (primeira linha)</option>'];
+  for (const key of order) {
+    const def = defs.get(key);
+    if (!def || hidden.includes(key)) continue;
+    heroOptions.push(`<option value="${esc(key)}">${esc(def.title)} • ${esc(def.addonName)}</option>`);
+  }
+  heroSelect.innerHTML = heroOptions.join('');
+  heroSelect.value = hero;
+
+  if (!order.length) {
+    list.innerHTML = '<div class="nv-note">Nenhum catálogo encontrado. Instale ou ative um addon em Ajustes → Addons.</div>';
+    return;
+  }
+
+  list.innerHTML = order.map((key, index) => {
+    const def = defs.get(key) || { title: key, addonName: '' };
+    const isHidden = hidden.includes(key);
+    return `
+      <div class="nv-order-row${isHidden ? ' is-off' : ''}" data-home-section="${esc(key)}">
+        <span class="nv-order-index">${index + 1}</span>
+        <span class="nv-copy">
+          <span class="nv-title">${esc(def.title)}</span>
+          <span class="nv-desc">${esc(def.addonName)}${hero === key ? ' • hero' : ''}</span>
+        </span>
+        <span class="nv-order-actions">
+          <button type="button" data-order-move="up" title="Subir" aria-label="Subir" ${index === 0 ? 'disabled' : ''}>${HOME_ICON_UP}</button>
+          <button type="button" data-order-move="down" title="Descer" aria-label="Descer" ${index === order.length - 1 ? 'disabled' : ''}>${HOME_ICON_DOWN}</button>
+          <button type="button" data-order-toggle class="nv-order-eye${isHidden ? '' : ' is-on'}" aria-pressed="${isHidden ? 'false' : 'true'}" title="${isHidden ? 'Mostrar linha' : 'Ocultar linha'}">${isHidden ? HOME_ICON_EYE_OFF : HOME_ICON_EYE}</button>
+        </span>
+      </div>
+    `;
+  }).join('');
+
+  list.querySelectorAll('[data-home-section]').forEach((row) => {
+    const key = row.dataset.homeSection;
+    row.querySelector('[data-order-move="up"]')?.addEventListener('click', () => moveHomeSection(key, 'up'));
+    row.querySelector('[data-order-move="down"]')?.addEventListener('click', () => moveHomeSection(key, 'down'));
+    row.querySelector('[data-order-toggle]')?.addEventListener('click', () => toggleHomeSection(key));
+  });
+}
+
+document.getElementById('set-home-hero-source')?.addEventListener('change', (e) => {
+  saveHomeLayoutPatch({ home_hero_source: e.target.value || 'auto' });
+});
+
+// --- POSTER CARD STYLE (largura e raio dos pôsteres da Home) ---
+const POSTER_CARD_STYLE_KEY = 'nuvio:poster-card-style';
+const POSTER_SIZE_OPTIONS = ['compact', 'default', 'large'];
+const POSTER_RADIUS_OPTIONS = ['square', 'rounded', 'pill'];
+
+function posterCardStyleState() {
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem(POSTER_CARD_STYLE_KEY) || '{}') || {}; } catch { stored = {}; }
+  return {
+    size: POSTER_SIZE_OPTIONS.includes(stored.size) ? stored.size : 'default',
+    radius: POSTER_RADIUS_OPTIONS.includes(stored.radius) ? stored.radius : 'rounded',
+  };
+}
+
+function applyPosterCardStyle() {
+  const { size, radius } = posterCardStyleState();
+  document.body.dataset.posterSize = size;
+  document.body.dataset.posterRadius = radius;
+  document.querySelectorAll('[data-poster-size]').forEach((btn) => {
+    const active = btn.dataset.posterSize === size;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  document.querySelectorAll('[data-poster-radius]').forEach((btn) => {
+    const active = btn.dataset.posterRadius === radius;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
+function savePosterCardStyle(patch) {
+  const next = { ...posterCardStyleState(), ...patch };
+  try { localStorage.setItem(POSTER_CARD_STYLE_KEY, JSON.stringify(next)); } catch {}
+  applyPosterCardStyle();
+}
+
+document.querySelectorAll('[data-poster-size]').forEach((btn) => {
+  btn.addEventListener('click', () => savePosterCardStyle({ size: btn.dataset.posterSize }));
+});
+document.querySelectorAll('[data-poster-radius]').forEach((btn) => {
+  btn.addEventListener('click', () => savePosterCardStyle({ radius: btn.dataset.posterRadius }));
+});
+applyPosterCardStyle();
+
+document.getElementById('btn-home-sections-reset')?.addEventListener('click', () => {
+  saveHomeLayoutPatch({
+    home_section_order: [],
+    home_hidden_sections: [],
+    home_hero_source: 'auto',
+  }).then(() => {
+    renderHomeLayoutSettings();
+    const status = document.getElementById('home-sections-status');
+    if (status) status.textContent = 'Padrão restaurado.';
+  });
+});
 
 document.getElementById('btn-add-addon').addEventListener('click', async () => {
   const url = document.getElementById('addon-url-input').value.trim();

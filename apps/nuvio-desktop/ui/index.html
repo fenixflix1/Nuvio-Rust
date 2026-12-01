@@ -407,11 +407,6 @@
                   <span class="settings-cat-copy"><span class="settings-cat-title">Reprodução</span><span class="settings-cat-desc">Player, legendas e reprodução automática</span></span>
                   <span class="settings-cat-chevron" aria-hidden="true">›</span>
                 </button>
-                <button class="settings-cat-btn" data-settings-sec="collections">
-                  <span class="settings-cat-icon"><svg viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8z"/></svg></span>
-                  <span class="settings-cat-copy"><span class="settings-cat-title">Coleções</span><span class="settings-cat-desc">Pastas e coleções da tela inicial</span></span>
-                  <span class="settings-cat-chevron" aria-hidden="true">›</span>
-                </button>
               </div>
               <div class="settings-group-label">Serviços</div>
               <div class="settings-cat-group">
@@ -536,21 +531,31 @@
                   </div>
                 </div>
                 <div class="nv-group">
-                  <div class="nv-group-label">Home, detalhes &amp; streams</div>
+                  <div class="nv-group-label">Home</div>
                   <div class="nv-sheet">
-                    <label class="nv-row"><span class="nv-copy"><span class="nv-title">Exibir hero banner na Home</span></span><span class="nuvio-switch"><input type="checkbox" id="set-show-hero" /><span class="nuvio-switch-track"></span></span></label>
-                    <label class="nv-row"><span class="nv-copy"><span class="nv-title">Hover preview nos pôsteres</span></span><span class="nuvio-switch"><input type="checkbox" id="set-hover-preview" /><span class="nuvio-switch-track"></span></span></label>
+                    <button class="nv-link-row" id="btn-open-home-layout" type="button">
+                      <span class="nv-copy"><span class="nv-title">Home Layout</span><span class="nv-desc">Ajuste o layout da Home, a visibilidade do conteúdo e o comportamento dos pôsteres.</span></span>
+                    </button>
+                    <button class="nv-link-row" id="btn-open-collections" type="button">
+                      <span class="nv-copy"><span class="nv-title">Coleções</span><span class="nv-desc">Crie agrupamentos personalizados de catálogos com pastas exibidos na Home.</span></span>
+                    </button>
+                    <button class="nv-link-row" id="btn-open-continue-watching" type="button">
+                      <span class="nv-copy"><span class="nv-title">Continuar Assistindo</span><span class="nv-desc">Configurações da seção Continuar Assistindo.</span></span>
+                    </button>
+                    <button class="nv-link-row" id="btn-open-poster-card-style" type="button">
+                      <span class="nv-copy"><span class="nv-title">Poster Card Style</span><span class="nv-desc">Ajuste a largura dos cards e o raio dos cantos.</span></span>
+                    </button>
+                    <button class="nv-link-row" id="btn-open-hover-preview" type="button">
+                      <span class="nv-copy"><span class="nv-title">Hover Preview</span><span class="nv-desc">Configure os cards de prévia dos pôsteres.</span></span>
+                    </button>
+                  </div>
+                </div>
+                <div class="nv-group">
+                  <div class="nv-group-label">Detalhes &amp; streams</div>
+                  <div class="nv-sheet">
                     <label class="nv-row"><span class="nv-copy"><span class="nv-title">Desfocar miniaturas de episódios não assistidos</span></span><span class="nuvio-switch"><input type="checkbox" id="set-blur-episodes" /><span class="nuvio-switch-track"></span></span></label>
                     <label class="nv-row"><span class="nv-copy"><span class="nv-title">Mostrar ícone do addon nos cards de stream</span></span><span class="nuvio-switch"><input type="checkbox" id="set-show-addon-logo" /><span class="nuvio-switch-track"></span></span></label>
                     <label class="nv-row"><span class="nv-copy"><span class="nv-title">Mostrar badges de qualidade/tamanho nos streams</span></span><span class="nuvio-switch"><input type="checkbox" id="set-show-size-badge" /><span class="nuvio-switch-track"></span></span></label>
-                    <label class="nv-row">
-                      <span class="nv-copy"><span class="nv-title">Estilo de Continuar Assistindo</span></span>
-                      <select class="nv-value" id="set-cw-style">
-                        <option value="card">Card (16:9)</option>
-                        <option value="wide">Largo (Wide)</option>
-                        <option value="poster">Pôster (2:3)</option>
-                      </select>
-                    </label>
                     <label class="nv-row">
                       <span class="nv-copy"><span class="nv-title">Fundo da tela de Detalhes</span></span>
                       <select class="nv-value" id="set-detail-bg-mode">
@@ -592,6 +597,108 @@
                         <span class="status-text" id="detail-sections-status" role="status"></span>
                       </div>
                     </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-section" id="sec-home-layout">
+                <div class="nv-screen-title nv-title-with-back">
+                  <button class="circle-back-btn" id="btn-home-layout-back" title="Voltar" type="button">
+                    <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.41 7.41L14 6l-6 6l6 6l1.41-1.41L10.83 12z"/></svg>
+                  </button>
+                  <h2>Home layout</h2>
+                </div>
+                <div class="nv-group">
+                  <div class="nv-group-label">Hero</div>
+                  <div class="nv-sheet">
+                    <label class="nv-row"><span class="nv-copy"><span class="nv-title">Exibir hero section</span><span class="nv-desc">Desligue para começar direto nas linhas.</span></span><span class="nuvio-switch"><input type="checkbox" id="set-show-hero" /><span class="nuvio-switch-track"></span></span></label>
+                    <label class="nv-row">
+                      <span class="nv-copy"><span class="nv-title">Catálogo do hero</span><span class="nv-desc">De qual catálogo vêm os destaques do banner.</span></span>
+                      <select class="nv-value" id="set-home-hero-source"></select>
+                    </label>
+                  </div>
+                </div>
+                <div class="nv-group">
+                  <div class="nv-group-label">Linhas da Home</div>
+                  <div class="nv-sheet">
+                    <div class="nv-row nv-row-stack">
+                      <span class="nv-copy">
+                        <span class="nv-title">Ordem e visibilidade</span>
+                        <span class="nv-desc">Mova com as setas e oculte com o olho. A Home mostra até 18 linhas; deixe a "For You" em primeiro para ela ficar no topo.</span>
+                      </span>
+                      <div class="nv-order-list" id="home-sections-list"></div>
+                      <div class="nv-form-row">
+                        <button class="btn-ghost" id="btn-home-sections-reset" type="button">Restaurar padrão</button>
+                        <span class="status-text" id="home-sections-status" role="status"></span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-section" id="sec-continue-watching">
+                <div class="nv-screen-title nv-title-with-back">
+                  <button class="circle-back-btn" id="btn-continue-watching-back" title="Voltar" type="button">
+                    <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.41 7.41L14 6l-6 6l6 6l1.41-1.41L10.83 12z"/></svg>
+                  </button>
+                  <h2>Continuar assistindo</h2>
+                </div>
+                <div class="nv-group">
+                  <div class="nv-group-label">Fileira Continuar Assistindo</div>
+                  <div class="nv-sheet">
+                    <label class="nv-row">
+                      <span class="nv-copy"><span class="nv-title">Formato dos cards</span><span class="nv-desc">Como os itens em andamento aparecem na Home.</span></span>
+                      <select class="nv-value" id="set-cw-style">
+                        <option value="card">Card (16:9)</option>
+                        <option value="wide">Largo (Wide)</option>
+                        <option value="poster">Pôster (2:3)</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-section" id="sec-poster-card">
+                <div class="nv-screen-title nv-title-with-back">
+                  <button class="circle-back-btn" id="btn-poster-card-back" title="Voltar" type="button">
+                    <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.41 7.41L14 6l-6 6l6 6l1.41-1.41L10.83 12z"/></svg>
+                  </button>
+                  <h2>Poster Card Style</h2>
+                </div>
+                <div class="nv-group">
+                  <div class="nv-group-label">Cards da Home</div>
+                  <div class="nv-sheet">
+                    <div class="nv-row nv-row-stack">
+                      <span class="nv-copy"><span class="nv-title">Largura do card</span><span class="nv-desc">Tamanho dos pôsteres nas fileiras da Home.</span></span>
+                      <div class="nv-segment" role="group" aria-label="Largura do card">
+                        <button type="button" data-poster-size="compact">Compacto</button>
+                        <button type="button" data-poster-size="default">Padrão</button>
+                        <button type="button" data-poster-size="large">Grande</button>
+                      </div>
+                    </div>
+                    <div class="nv-row nv-row-stack">
+                      <span class="nv-copy"><span class="nv-title">Raio dos cantos</span><span class="nv-desc">Arredondamento dos pôsteres.</span></span>
+                      <div class="nv-segment" role="group" aria-label="Raio dos cantos">
+                        <button type="button" data-poster-radius="square">Reto</button>
+                        <button type="button" data-poster-radius="rounded">Arredondado</button>
+                        <button type="button" data-poster-radius="pill">Bem arredondado</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-section" id="sec-hover-preview">
+                <div class="nv-screen-title nv-title-with-back">
+                  <button class="circle-back-btn" id="btn-hover-preview-back" title="Voltar" type="button">
+                    <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.41 7.41L14 6l-6 6l6 6l1.41-1.41L10.83 12z"/></svg>
+                  </button>
+                  <h2>Hover Preview</h2>
+                </div>
+                <div class="nv-group">
+                  <div class="nv-group-label">Prévia dos pôsteres</div>
+                  <div class="nv-sheet">
+                    <label class="nv-row"><span class="nv-copy"><span class="nv-title">Hover preview nos pôsteres</span><span class="nv-desc">Prévia animada ao passar o mouse nos cards da Home.</span></span><span class="nuvio-switch"><input type="checkbox" id="set-hover-preview" /><span class="nuvio-switch-track"></span></span></label>
                   </div>
                 </div>
               </div>
@@ -1145,7 +1252,12 @@
               </div>
 
               <div class="settings-section" id="sec-collections">
-                <div class="nv-screen-title"><h2>Coleções</h2></div>
+                <div class="nv-screen-title nv-title-with-back">
+                  <button class="circle-back-btn" id="btn-collections-back" title="Voltar" type="button">
+                    <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.41 7.41L14 6l-6 6l6 6l1.41-1.41L10.83 12z"/></svg>
+                  </button>
+                  <h2>Coleções</h2>
+                </div>
                 <div class="nv-group">
                   <div class="nv-group-label">Editor e sincronização</div>
                   <div class="nv-sheet nv-form">

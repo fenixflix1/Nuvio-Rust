@@ -1,9 +1,41 @@
+// Logos das avaliações no padrão do NuvioMobile: cada nota traz a marca do site
+// (IMDb, TMDB, Rotten Tomatoes, Metacritic, Letterboxd, Trakt e pipoca do público).
+const RATING_BADGE_LOGOS = {
+  imdb: '<img class="meta-badge-logo" src="assets/rating_imdb.png" alt="" loading="lazy" decoding="async" />',
+  tmdb: '<img class="meta-badge-logo" src="assets/rating_tmdb.png" alt="" loading="lazy" decoding="async" />',
+  tomatoes: '<svg class="meta-badge-logo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="7.5" fill="#FA320A"/><path fill="#3BAA35" d="M12 3c1.8 0 3.4.8 4.4 2 .4.5.2 1-.4 1.1L14 6.7l2.3 1.3c.4.3.4.8 0 1.1-1.1.9-2.4 1.4-4.3 1.4s-3.2-.5-4.3-1.4c-.4-.3-.4-.8 0-1.1L10 6.7 7.9 6.1c-.6-.1-.8-.6-.4-1.1C8.6 3.8 10.2 3 12 3"/></svg>',
+  letterboxd: '<svg class="meta-badge-logo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#14181C"/><circle cx="7.4" cy="12" r="3.4" fill="#FF8000"/><circle cx="16.6" cy="12" r="3.4" fill="#00E054"/><circle cx="12" cy="12" r="3.4" fill="#40BCF4"/></svg>',
+  trakt: '<svg class="meta-badge-logo" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#ED1C24"/><path fill="#fff" d="M5 7h14v3h-5v8h-4v-8H5z"/></svg>',
+  audience: '<svg class="meta-badge-logo" viewBox="0 0 24 24" aria-hidden="true"><path fill="#F5C518" d="M4 9h16l-1.6 12H5.6z"/><path fill="#111" d="M8 11h2v8H8zm6 0h2v8h-2z"/></svg>',
+};
+
+// Verde/amarelo/vermelho como o Metascore e o Tomatometer do app oficial.
+function ratingBadgeTone(source, value) {
+  if (source !== 'metacritic' && source !== 'tomatoes') return '';
+  if (value >= 61) return ' is-good';
+  if (value >= 40) return ' is-mixed';
+  return ' is-bad';
+}
+
 function ratingBadges(ratings) {
   if (!Array.isArray(ratings)) return '';
   return ratings.filter(r => ratingProviders[r.source] && Number.isFinite(r.value))
     .map(r => {
-      const value = r.value.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
-      return `<span class="meta-badge">${esc(ratingProviders[r.source])} ${value}${r.maximum === 100 ? '%' : '/' + r.maximum}</span>`;
+      const label = ratingProviders[r.source];
+      // Letterboxd sempre com uma casa ("4,0"), como no app oficial.
+      const value = r.value.toLocaleString('pt-BR', {
+        maximumFractionDigits: 1,
+        minimumFractionDigits: r.source === 'letterboxd' ? 1 : 0,
+      });
+      const suffix = r.maximum === 100 ? '%' : '';
+      const tone = ratingBadgeTone(r.source, r.value);
+      // Metacritic é só o círculo colorido com a nota, como no mobile.
+      if (r.source === 'metacritic') {
+        return `<span class="meta-badge meta-badge-metacritic${tone}" title="${esc(label)} ${value}"><span class="meta-badge-score">${esc(value)}</span></span>`;
+      }
+      const logo = RATING_BADGE_LOGOS[r.source] || '';
+      const name = logo ? '' : `<span class="meta-badge-name">${esc(label)}</span>`;
+      return `<span class="meta-badge meta-badge-${esc(r.source)}${tone}" title="${esc(label)} ${value}${suffix}">${logo}${name}<span class="meta-badge-value">${esc(value)}${suffix}</span></span>`;
     }).join('');
 }
 
