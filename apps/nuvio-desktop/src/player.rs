@@ -147,6 +147,10 @@ pub struct PlayerMetrics {
     pub height: i64,
     pub fps: f64,
     pub dropped_frames: i64,
+    pub vo: String,
+    pub scale: String,
+    pub cscale: String,
+    pub sigmoid_upscaling: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1078,6 +1082,7 @@ impl EmbeddedPlayer {
 
         let api_evt = api.clone();
         let handle_addr_evt = handle as usize;
+        let upscale_plan = options.upscale;
         let evt_jh = std::thread::spawn(move || {
             const CONTINUOUS_EMIT_INTERVAL: std::time::Duration =
                 std::time::Duration::from_millis(200);
@@ -1086,6 +1091,7 @@ impl EmbeddedPlayer {
                 .checked_sub(CONTINUOUS_EMIT_INTERVAL)
                 .unwrap_or_else(std::time::Instant::now);
             let mut pending_continuous = false;
+            let mut upscale_done = false;
 
             while !stop_clone.load(Ordering::Relaxed) {
                 let h_ptr = handle_addr_evt as *mut c_void;
@@ -1154,6 +1160,18 @@ impl EmbeddedPlayer {
                                 chapters_dirty |= change.chapters_dirty;
                                 dirty_discrete |= change.discrete;
                                 dirty_continuous |= change.continuous;
+                                if ev.reply_userdata == PROP_VIDEO_H
+                                    && let Some(plan) = upscale_plan
+                                {
+                                    apply_upscale_for_height(
+                                        &api_evt,
+                                        h_ptr,
+                                        prop_event_i64(prop),
+                                        plan,
+                                        &mut upscale_done,
+                                    );
+                                    dirty_discrete = true;
+                                }
                             }
                         }
                         MPV_EVENT_SHUTDOWN => {
@@ -1466,6 +1484,10 @@ impl EmbeddedPlayer {
             height: get_prop_i64(api, handle, "height"),
             fps: get_prop_double(api, handle, "estimated-vf-fps"),
             dropped_frames: get_prop_i64(api, handle, "vo-drop-frame-count"),
+            vo: get_prop_string(api, handle, "current-vo"),
+            scale: get_prop_string(api, handle, "scale"),
+            cscale: get_prop_string(api, handle, "cscale"),
+            sigmoid_upscaling: get_prop_flag(api, handle, "sigmoid-upscaling"),
         })
     }
 
@@ -1893,6 +1915,69 @@ fn mpv_set_opt_string_array(
         Err(format!("mpv_set_option({k}) failed: {rc}"))
     } else {
         Ok(())
+    }
+}
+
+/// Fontes com esta altura ou mais já têm detalhe de sobra: `scale`/`cscale` nelas
+/// só gastam GPU e CPU sem recuperar nada.
+const UPSCALE_MAX_SOURCE_HEIGHT: i64 = 1080;
+
+#[derive(Debug, PartialEq, Eq)]
+enum UpscaleDecision {
+    /// A altura ainda não é conhecida (propriedade zerada antes do primeiro frame).
+    Wait,
+    /// Fonte 1080p ou maior: aplicar o filtro só custaria GPU/CPU.
+    Skip,
+    Apply,
+}
+
+fn upscale_decision(height: i64) -> UpscaleDecision {
+    if height <= 0 {
+        UpscaleDecision::Wait
+    } else if height >= UPSCALE_MAX_SOURCE_HEIGHT {
+        UpscaleDecision::Skip
+    } else {
+        UpscaleDecision::Apply
+    }
+}
+
+/// Aplica o upscaler quando a altura real da fonte é conhecida — nunca antes.
+fn apply_upscale_for_height(
+    api: &MpvApi,
+    handle: *mut c_void,
+    height: i64,
+    plan: crate::video_options::UpscalePlan,
+    done: &mut bool,
+) {
+    if *done {
+        return;
+    }
+    match upscale_decision(height) {
+        UpscaleDecision::Wait => return,
+        UpscaleDecision::Skip => {
+            *done = true;
+            eprintln!("[upscale] ignorado: fonte {height}p (limite {UPSCALE_MAX_SOURCE_HEIGHT}p)");
+            return;
+        }
+        UpscaleDecision::Apply => *done = true,
+    }
+    let mut applied = true;
+    for (key, value) in [
+        ("scale", plan.scaler),
+        ("cscale", plan.scaler),
+        ("sigmoid-upscaling", "yes"),
+    ] {
+        if let Err(error) = mpv_set_prop(api, handle, key, value) {
+            applied = false;
+            eprintln!("[upscale] falha ao definir {key}: {error}");
+        }
+    }
+    if applied {
+        eprintln!(
+            "[upscale] {} em {height}p (VO {})",
+            plan.scaler,
+            get_prop_string(api, handle, "current-vo")
+        );
     }
 }
 
@@ -2388,6 +2473,17 @@ impl CachedPlayerState {
 
 #[cfg(test)]
 mod player_tests {
+    use super::{UpscaleDecision, upscale_decision};
+
+    #[test]
+    fn upscale_only_applies_below_1080_lines() {
+        assert_eq!(upscale_decision(0), UpscaleDecision::Wait);
+        assert_eq!(upscale_decision(360), UpscaleDecision::Apply);
+        assert_eq!(upscale_decision(720), UpscaleDecision::Apply);
+        assert_eq!(upscale_decision(1079), UpscaleDecision::Apply);
+        assert_eq!(upscale_decision(1080), UpscaleDecision::Skip);
+        assert_eq!(upscale_decision(2160), UpscaleDecision::Skip);
+    }
     use super::{
         CachedPlayerState, MpvNode, MpvNodeList, format_external_mpv_header_fields,
         format_http_header_fields,

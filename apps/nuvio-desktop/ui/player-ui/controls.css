@@ -1636,6 +1636,26 @@ button:disabled {
     var(--theme-timeline-track);
 }
 
+.scrub:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.scrub.live-loading {
+  opacity: .65;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scrub.live-loading {
+    animation: live-buffering 1s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes live-buffering {
+  from { opacity: .45; }
+  to { opacity: 1; }
+}
+
 .scrub::-webkit-slider-thumb {
   appearance: none;
   width: 10px;

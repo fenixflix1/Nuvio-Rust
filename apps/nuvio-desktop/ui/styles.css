@@ -1003,6 +1003,10 @@ html, body {
   border: 2px solid transparent;
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s;
 }
+#discover-grid:is([data-catalog-type="tv" i], [data-catalog-type="channel" i], [data-catalog-type="live" i], [data-catalog-type="iptv" i]) .poster-img-wrap,
+#search-results :is([data-meta-type="tv" i], [data-meta-type="channel" i], [data-meta-type="live" i], [data-meta-type="iptv" i]) .poster-img-wrap {
+  aspect-ratio: 1;
+}
 .poster-card:hover .poster-img-wrap {
   transform: scale(1.045);
   border-color: var(--focus-ring);
@@ -1337,6 +1341,13 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus-ring); }
 #tab-settings.active { display: grid; }
 .settings-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 100%; }
 .settings-body { min-width: 0; padding: 112px 40px 40px; }
+/* Desktop: a coluna de categorias fica fixa na tela; só o conteúdo rola. */
+@media (min-width: 721px) {
+  #tab-settings.active,
+  .settings-layout { height: 100%; min-height: 0; }
+  .settings-categories { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .settings-body { height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+}
 @container (max-width: 959px) {
   .settings-layout { grid-template-columns: minmax(215px, 28%) minmax(0, 1fr); }
   .settings-layout .settings-body { padding: 48px 20px 32px; }
@@ -4200,6 +4211,7 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
 .nv-strong { color: var(--text-primary); font-weight: 600; }
 .nv-padded > .nv-desc { margin: 0; }
 .nv-padded .theme-swatches { margin-top: 0; }
+.runtime-metrics { white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.4; margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: rgb(0 0 0 / 25%); color: var(--text-primary); overflow-x: auto; }
 .nv-padded .custom-theme-editor { margin-top: 0; }
 
 /* Stats sheet (Addons / Plugins overview) */
@@ -5228,8 +5240,84 @@ body[data-poster-size="large"] .poster-grid { grid-template-columns: repeat(auto
 body[data-poster-radius="square"] .poster-img-wrap { border-radius: 2px; }
 body[data-poster-radius="pill"] .poster-img-wrap { border-radius: 22px; }
 
+/* Formato dos cards de "Continuar Assistindo" (Ajustes → Layout → Continuar Assistindo) */
+.cw-style-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+.cw-style-option {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid rgb(255 255 255 / 8%);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+.cw-style-option:hover { border-color: rgb(255 255 255 / 22%); }
+.cw-style-option.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-card));
+}
+.cw-style-preview {
+  position: relative;
+  display: block;
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  background: linear-gradient(140deg, #2B333B 0%, #12161A 100%);
+}
+.cw-style-preview-card { aspect-ratio: 16 / 9; }
+.cw-style-preview-wide { aspect-ratio: 21 / 9; }
+.cw-style-preview-wide::after {
+  content: "TV";
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgb(255 255 255 / 55%);
+}
+.cw-style-preview-poster { aspect-ratio: 2 / 3; width: 58%; }
+.cw-style-preview-title,
+.cw-style-preview-sub {
+  position: absolute;
+  left: 8px;
+  display: block;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 70%);
+}
+.cw-style-preview-title { right: 8px; bottom: 16px; height: 5px; }
+.cw-style-preview-sub { right: 45%; bottom: 8px; height: 4px; background: rgb(255 255 255 / 35%); }
+.cw-style-preview-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent) 46%, rgb(255 255 255 / 22%) 46%);
+}
+.cw-style-preview-poster .cw-style-preview-title { left: 6px; right: 6px; bottom: 10px; height: 4px; }
+.cw-style-preview-poster .cw-style-preview-sub,
+.cw-style-preview-poster .cw-style-preview-bar { display: none; }
+.cw-style-name { font-size: 14px; font-weight: 600; line-height: 19px; }
+.cw-style-note { font-size: 12px; line-height: 16px; color: var(--text-muted); }
+@media (max-width: 900px) {
+  .cw-style-options { grid-template-columns: minmax(0, 1fr); }
+  .cw-style-preview-poster { width: 92px; }
+}
+
 .nv-link-row { width: 100%; background: transparent; border: 0; color: inherit; font: inherit; text-align: left; }
 .nv-sheet > .nv-link-row { border-top: 1px solid rgb(255 255 255 / 6%); }
+.nv-sheet > .nv-link-row:first-child { border-top: 0; }
 .nv-link-row:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 
 /* Ícones em preto e branco (padrão monocromático dos Ajustes).
@@ -7530,6 +7618,10 @@ body.mini-player-active .mini-player-controls {
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
 }
 .streams-meta-show {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 15px;
   font-weight: 600;
   color: rgba(255, 255, 255, 0.72);
@@ -7537,9 +7629,39 @@ body.mini-player-active .mini-player-controls {
 }
 .stream-group-header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+.stream-group-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+/* Um logo por grupo (antes era repetido em cada card). */
+.stream-group-logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.stream-group-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.stream-group-logo-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .stream-group-searching {
   font-size: 12.5px;
@@ -8008,4 +8130,71 @@ body.library-mobile-mode .mobile-filter-option.active {
 .player-shell.pip-mode .webview-player-controls-frame,
 body.mini-player-active #view-player.mini-player .webview-player-controls-frame {
   display: none !important;
+}
+
+@media (min-width: 721px) and (pointer: fine) {
+  #tab-streams.active {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+  }
+  .streams-bg-image {
+    filter: none;
+    transform: none;
+    opacity: 1;
+  }
+  .streams-bg-scrim {
+    background: linear-gradient(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.52));
+  }
+  .streams-split-layout { padding: 60px 4px 14px 0; }
+  .streams-meta-summary { gap: 48px; }
+  .streams-meta-title {
+    font-size: 26px;
+    text-transform: uppercase;
+  }
+  .streams-meta-show {
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .streams-right-pane {
+    background: rgba(26, 21, 22, 0.58);
+    backdrop-filter: blur(20px);
+    border: 0;
+  }
+  .stream-card-btn {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: transparent;
+  }
+}
+
+@media (min-width: 721px) and (pointer: fine) {
+  body.streams-screen-open #desktop-sidebar { display: none; }
+  .stream-card-btn.stream-card-mobile {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 14px;
+    border: 0;
+    border-radius: 12px;
+  }
+  .stream-card-title { font-size: 15px; font-weight: 700; }
+  .stream-card-lines {
+    display: grid;
+    gap: 2px;
+    color: rgba(255, 255, 255, .72);
+    font-size: 13px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .stream-card-size {
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: rgba(0, 0, 0, .72);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .streams-resume-banner { background: rgba(0, 0, 0, .58); }
 }

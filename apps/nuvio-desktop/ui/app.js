@@ -153,6 +153,51 @@ function releaseElementImages(el) {
   el.innerHTML = '';
 }
 
+// Libera memória de imagens de pôster fora da viewport (WebKit mantém bitmaps decodificados).
+let posterImageObserver = null;
+function observePosterImage(img) {
+  if (!img || img.dataset.posterObserved === '1') return;
+  img.dataset.posterObserved = '1';
+  const obs = ensurePosterImageObserver();
+  if (obs) obs.observe(img);
+  else if (img.dataset.src && !img.getAttribute('src')) img.src = img.dataset.src;
+}
+function ensurePosterImageObserver() {
+  if (posterImageObserver) return posterImageObserver;
+  if (typeof IntersectionObserver !== 'function') return null;
+  posterImageObserver = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      const img = entry.target;
+      const src = img.dataset.src;
+      if (!src) return;
+      if (entry.isIntersecting) {
+        if (img.getAttribute('src') !== src) img.src = src;
+      } else if (img.getAttribute('src')) {
+        img.removeAttribute('src');
+      }
+    });
+  }, { root: null, rootMargin: '320px 0px', threshold: 0.01 });
+  return posterImageObserver;
+}
+function scanPosterImages(root) {
+  if (!root) return;
+  const imgs = root.querySelectorAll ? root.querySelectorAll('img.poster-img[data-src]') : [];
+  imgs.forEach(observePosterImage);
+}
+if (typeof MutationObserver === 'function' && document.body) {
+  const posterMutationObserver = new MutationObserver((mutations) => {
+    mutations.forEach((mutation) => {
+      mutation.addedNodes.forEach((node) => {
+        if (node.nodeType !== 1) return;
+        if (node.matches && node.matches('img.poster-img[data-src]')) observePosterImage(node);
+        if (node.querySelectorAll) scanPosterImages(node);
+      });
+    });
+  });
+  posterMutationObserver.observe(document.body, { childList: true, subtree: true });
+  scanPosterImages(document);
+}
+
 function showToast(message) {
   if (!message) return;
   const host = document.getElementById('toast-host');
@@ -347,7 +392,11 @@ function renderRuntimeMetrics(metrics) {
   if (player) {
     const size = player.width && player.height ? `${player.width}x${player.height}` : 'resolução desconhecida';
     const fps = player.fps ? ` @ ${player.fps.toFixed(2)} fps` : '';
-    lines.push(`Player: hwdec=${player.hwdecCurrent || 'desconhecido'} · ${player.videoCodec || '?'} ${player.pixelFormat || ''}`.trim() + ` · ${size}${fps} · cache ${Number(player.cacheSecs || 0).toFixed(1)} s · frames perdidos ${player.droppedFrames || 0}`);
+    const vo = player.vo ? `VO ${player.vo}` : '';
+    const scaler = player.scale
+      ? `upscale ${player.scale}${player.sigmoidUpscaling ? ' + sigmoid' : ''}`
+      : '';
+    lines.push(`Player: hwdec=${player.hwdecCurrent || 'desconhecido'} · ${player.videoCodec || '?'} ${player.pixelFormat || ''}`.trim() + ` · ${size}${fps} · cache ${Number(player.cacheSecs || 0).toFixed(1)} s · frames perdidos ${player.droppedFrames || 0}` + [vo, scaler].filter(Boolean).map((part) => ` · ${part}`).join(''));
   } else {
     lines.push('Player: nenhuma reprodução ativa.');
   }
@@ -365,7 +414,7 @@ function renderRuntimeMetrics(metrics) {
       lines.push('Atenção: a memória subiu mais de 150 MB nesta sessão — envie esta medição junto do relato.');
     }
   } else {
-    lines.push('', 'Monitor de memória: coletando a primeira amostra (a cada 10 s).');
+    lines.push('', 'Monitor de memória: coletando a primeira amostra (a cada 30 s).');
   }
   if (metrics.note) lines.push('', metrics.note);
   el.textContent = lines.join('\n');
@@ -2387,7 +2436,7 @@ function renderPosterCard(item) {
   return `
     <button class="poster-card" data-meta-id="${esc(item.id)}" data-meta-type="${esc(item.type)}" data-meta-name="${esc(item.name)}" data-meta-poster="${esc(item.poster || '')}" data-meta-banner="${esc(item.banner || '')}" data-meta-logo="${esc(item.logo || '')}" data-meta-desc="${esc(item.description || '')}" data-meta-release="${esc(item.release_info || '')}" data-meta-imdb="${esc(item.imdb_rating || '')}">
       <div class="poster-img-wrap">
-        ${item.poster ? `<img src="${esc(posterSrc)}" alt="${esc(item.name)}" loading="lazy" decoding="async" draggable="false" />` : ''}
+        ${item.poster ? `<img class="poster-img" data-src="${esc(posterSrc)}" alt="${esc(item.name)}" loading="lazy" decoding="async" draggable="false" />` : ''}
         ${watched ? '<span class="watched-badge" title="Assistido">&#10003;</span>' : ''}
       </div>
       <div class="poster-name">${esc(item.name)}</div>
@@ -3454,9 +3503,10 @@ function extractDetailPeople(m) {
     let photo = isObj ? (entry.photo || entry.profile || entry.image || entry.profile_path || '') : '';
     if (photo && photo.startsWith('/')) photo = `https://image.tmdb.org/t/p/w185${photo}`;
     const id = isObj ? String(entry.id || entry.tmdbId || '').trim() : '';
-    const key = `${name.toLowerCase()}|${role.toLowerCase()}`;
+    const key = target === actors ? name.toLowerCase() : `${name.toLowerCase()}|${role.toLowerCase()}`;
     if (seen.has(key)) {
       const prev = seen.get(key);
+      if (!prev.character && role) prev.character = role;
       if (!prev.photo && photo) prev.photo = photo;
       if (!prev.id && id) prev.id = id;
       return;
@@ -3478,8 +3528,11 @@ function extractDetailPeople(m) {
     m.director.split(',').forEach((d) => pushEntry(dirs, dirSeen, d.trim(), 'Diretor'));
   }
 
-  const castSource = m.castMembers || m.credits_cast || m.app_extras?.cast || m.cast;
-  const rawCast = Array.isArray(castSource) ? castSource : [];
+  const linkedCast = Array.isArray(m.links)
+    ? m.links.filter((link) => /^(cast|actors?)$/i.test(link?.category)).map((link) => link.name)
+    : [];
+  const rawCast = [m.castMembers, m.credits_cast, m.app_extras?.cast, m.cast, linkedCast]
+    .flatMap((source) => Array.isArray(source) ? source : typeof source === 'string' ? source.split(',') : []);
   rawCast.forEach((c) => {
     const isObj = typeof c === 'object';
     const name = String(isObj ? (c?.name || '') : (c || '')).trim();
@@ -4400,6 +4453,172 @@ function parseStreamBadges(stream) {
   return { pills: [...new Set(pills)], formattedSize };
 }
 
+// --- SELEÇÃO DE STREAMS (paridade com StreamsSettings do NuvioMobile) ---
+const DEFAULT_STREAM_SELECT_REGEX = '(?i)(TorBox)?.*(1080p|FHD|720p|480p).*(BluRay|WEB-DL|WEBRip).*(Dublado|Dual|PT-BR|PTBR).*(Dolby Atmos|Atmos|Dolby Vision|DoVi|HDR10[+]?|HDR)?';
+const LAST_STREAM_CACHE_KEY = 'nuvio:last_stream_cache:v1';
+
+let currentStreamEntries = [];
+let currentStreamPlay = null;
+let streamAutoPlayDone = false;
+let streamFallbackChain = null;
+let streamChainStarting = false;
+
+function streamEntryUrl(entry) {
+  const st = entry?.stream || {};
+  return st.url || (st.infoHash ? `magnet:?xt=urn:btih:${st.infoHash}` : '');
+}
+
+function streamEntrySearchText(entry) {
+  const st = entry?.stream || {};
+  return [st.name, st.title, st.description, st.behaviorHints?.filename].filter(Boolean).join('\n');
+}
+
+function streamMediaKey(ctx) {
+  return [
+    ctx?.mediaType || '',
+    ctx?.videoId || ctx?.contentId || '',
+    ctx?.season ?? ctx?.episode?.season ?? '',
+    ctx?.episode?.episode ?? ctx?.episode ?? '',
+  ].join('|');
+}
+
+function readLastStreamCache() {
+  try { return JSON.parse(localStorage.getItem(LAST_STREAM_CACHE_KEY) || '{}') || {}; } catch { return {}; }
+}
+
+function writeLastStreamCache(all) {
+  try { localStorage.setItem(LAST_STREAM_CACHE_KEY, JSON.stringify(all)); } catch {}
+}
+
+function lastStreamCacheHours() {
+  return Math.max(1, Number(appSettings?.last_stream_cache_hours) || 24);
+}
+
+function getCachedLastStream(ctx) {
+  const entry = readLastStreamCache()[streamMediaKey(ctx)];
+  if (!entry?.url || !entry?.ts) return null;
+  if (Date.now() - Number(entry.ts) > lastStreamCacheHours() * 3600000) return null;
+  return entry;
+}
+
+function rememberLastStream(ctx, entry) {
+  if (!appSettings?.reuse_last_stream || !ctx || !entry?.url) return;
+  const all = readLastStreamCache();
+  all[streamMediaKey(ctx)] = {
+    url: entry.url,
+    name: entry.name || '',
+    addonId: entry.addonId || '',
+    ts: Date.now(),
+  };
+  writeLastStreamCache(all);
+}
+
+function forgetLastStream(ctx, url) {
+  const all = readLastStreamCache();
+  const key = streamMediaKey(ctx);
+  if (!all[key] || (url && all[key].url !== url)) return;
+  delete all[key];
+  writeLastStreamCache(all);
+}
+
+// A regex do NuvioMobile aceita o prefixo inline (?i); no JS vira a flag "i".
+function streamSelectRegex() {
+  const raw = String(appSettings?.stream_select_regex || DEFAULT_STREAM_SELECT_REGEX);
+  const ignoreCase = /^\(\?i\)/.test(raw);
+  try { return new RegExp(raw.replace(/^\(\?i\)/, ''), ignoreCase ? 'i' : ''); } catch { return null; }
+}
+
+function pickStreamForAutoPlay(ctx) {
+  const entries = currentStreamEntries.filter((entry) => streamEntryUrl(entry));
+  if (!entries.length) return null;
+  if (appSettings?.reuse_last_stream) {
+    const cached = getCachedLastStream(ctx);
+    if (cached) {
+      const hit = entries.find((entry) => streamEntryUrl(entry) === cached.url);
+      if (hit) return { entry: hit, entries, cached: true };
+    }
+  }
+  if (!appSettings?.auto_select_stream) return null;
+  const re = streamSelectRegex();
+  if (!re) return null;
+  const hit = entries.find((entry) => re.test(streamEntrySearchText(entry)));
+  return hit ? { entry: hit, entries, cached: false } : null;
+}
+
+// Primeiro a stream escolhida, depois as demais que casam com a regex, até o limite configurado.
+function fallbackStreamChain(first, entries) {
+  const extra = Math.max(0, Number(appSettings?.fallback_source_count ?? 2) || 0);
+  const re = streamSelectRegex();
+  const rest = entries.filter((entry) => entry !== first);
+  const matching = re ? rest.filter((entry) => re.test(streamEntrySearchText(entry))) : [];
+  const ordered = matching.concat(rest.filter((entry) => !matching.includes(entry)));
+  return [first].concat(ordered.slice(0, extra));
+}
+
+function maybeAutoPlayStream(ctx) {
+  if (streamAutoPlayDone || playerActive) return;
+  if (!activeStreamCtx || activeStreamCtx !== ctx) return;
+  const pick = pickStreamForAutoPlay(ctx);
+  if (!pick || !currentStreamPlay) return;
+  streamAutoPlayDone = true;
+  const chainEntries = appSettings?.fallback_next_source
+    ? fallbackStreamChain(pick.entry, pick.entries)
+    : [pick.entry];
+  streamFallbackChain = { ctx, entries: chainEntries, index: 0, current: pick.entry, started: false, timer: null };
+  if (pick.cached) showToast('Reproduzindo a última stream usada…');
+  startStreamChainEntry(0);
+}
+
+function startStreamChainEntry(index) {
+  const chain = streamFallbackChain;
+  if (!chain || !chain.entries[index] || !currentStreamPlay) {
+    streamFallbackChain = null;
+    return;
+  }
+  chain.index = index;
+  chain.current = chain.entries[index];
+  chain.started = false;
+  clearTimeout(chain.timer);
+  const timeoutSecs = Math.max(5, Number(appSettings?.source_start_timeout_secs) || 20);
+  chain.timer = setTimeout(() => {
+    if (streamFallbackChain !== chain || chain.started) return;
+    tryNextStreamSource();
+  }, timeoutSecs * 1000);
+  streamChainStarting = true;
+  try {
+    currentStreamPlay(chain.current, false);
+  } finally {
+    streamChainStarting = false;
+  }
+}
+
+function tryNextStreamSource() {
+  const chain = streamFallbackChain;
+  if (!chain) return;
+  clearTimeout(chain.timer);
+  chain.timer = null;
+  if (chain.current) forgetLastStream(chain.ctx, streamEntryUrl(chain.current));
+  const next = chain.index + 1;
+  if (!appSettings?.fallback_next_source || next >= chain.entries.length) {
+    streamFallbackChain = null;
+    return;
+  }
+  showToast('Fonte anterior falhou. Tentando a próxima…');
+  startStreamChainEntry(next);
+}
+
+function markStreamSourceReady() {
+  const chain = streamFallbackChain;
+  if (!chain) return;
+  chain.started = true;
+  clearTimeout(chain.timer);
+  chain.timer = null;
+}
+
+function notifyStreamSourceFailed() {
+  if (streamFallbackChain) tryNextStreamSource();
+}
+
 function bindHorizontalDragScroll(el) {
   if (!el || el.dataset.dragBound === '1') return;
   el.dataset.dragBound = '1';
@@ -4481,6 +4700,10 @@ async function openStreamsScreen(ctx) {
   streamGroups = [];
   activeStreamFilter = 'all';
   activeScrapers = [];
+  currentStreamEntries = [];
+  currentStreamPlay = null;
+  streamAutoPlayDone = false;
+  streamFallbackChain = null;
 
   setTab('streams');
   reportPartyPlayerStatus('choosing', partyStreamMediaKey());
@@ -4491,17 +4714,21 @@ async function openStreamsScreen(ctx) {
   document.getElementById('streams-bg-image').style.backgroundImage = artwork ? `url("${artwork}")` : 'none';
   document.getElementById('streams-screen-root').classList.toggle('streams-bg-plain', !artwork);
 
-  const epKicker = ctx.episode
-    ? `T${ctx.episode.season ?? 1} E${ctx.episode.episode ?? ctx.episode.number ?? 1}`
-    : '';
-  const epName = ctx.episode ? (ctx.episode.title || ctx.episode.name || 'Episódio') : '';
-
-  document.getElementById('streams-meta-summary').innerHTML = `
-    ${ctx.logo ? `<img class="streams-meta-logo" src="${esc(ctx.logo)}" alt="" />` : ''}
-    ${epKicker ? `<div class="streams-meta-kicker">${esc(epKicker)}</div>` : ''}
-    <div class="streams-meta-title">${esc(ctx.episode ? epName : ctx.title)}</div>
-    ${ctx.episode ? `<div class="streams-meta-show">${esc(ctx.title)}</div>` : ''}
+  const episode = ctx.episode;
+  const episodeName = episode?.title || episode?.name || '';
+  const summary = document.getElementById('streams-meta-summary');
+  summary.innerHTML = `
+    <div class="streams-meta-title">${esc(ctx.title)}</div>
+    ${episode ? `<div class="streams-meta-show" title="${esc(episodeName)}"><span class="streams-meta-kicker">T${esc(String(episode.season ?? 1))} E${esc(String(episode.episode ?? episode.number ?? 1))}</span>${episodeName ? ` – ${esc(episodeName)}` : ''}</div>` : ''}
   `;
+  if (ctx.logo) {
+    const title = summary.firstElementChild;
+    const logo = new Image();
+    logo.className = 'streams-meta-logo';
+    logo.alt = ctx.title || '';
+    logo.onload = () => title.replaceWith(logo);
+    logo.src = ctx.logo;
+  }
 
   const bannerEl = document.getElementById('streams-resume-banner');
   if (ctx.resumePositionSecs && ctx.resumePositionSecs > 5) {
@@ -4532,6 +4759,7 @@ async function openStreamsScreen(ctx) {
     activeScrapers = [];
     renderActiveScrapersRow();
     renderStreamsView(ctx, false);
+    maybeAutoPlayStream(ctx);
   });
 
   renderStreamsView(ctx, true);
@@ -4606,57 +4834,30 @@ function renderStreamsView(ctx, stillSearching) {
 
   const showLogo = appSettings?.show_addon_logo !== false;
   const showSize = appSettings?.show_file_size_badge !== false;
-  const badgesTop = appSettings?.stream_badges_top !== false;
 
   const visibleGroups = streamGroups.filter(
     (g) => activeStreamFilter === 'all' || g.addon_id === activeStreamFilter,
   );
   const flatStreams = [];
   listEl.innerHTML = visibleGroups.map((g) => {
+    // Um logo por grupo: a mesma imagem em cada card só multiplicava nós
+    // e decodificações no DOM (as requisições já eram deduplicadas pelo cache).
+    const groupLogoHtml = g.addon_logo
+      ? `<img src="${esc(g.addon_logo)}" alt="" decoding="async" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" /><span class="stream-group-logo-fallback" style="display:none;">${ADDON_PUZZLE_SVG}</span>`
+      : `<span class="stream-group-logo-fallback">${ADDON_PUZZLE_SVG}</span>`;
     const cardsHtml = g.streams.map((s) => {
       const idx = flatStreams.length;
       flatStreams.push({ stream: s, group: g });
       const streamTitle = (s.name || '').trim() || (s.title || '').split('\n')[0] || g.addon_name;
       const desc = (s.description || (s.name ? s.title : '') || s.url || '').trim();
       const playable = s.url || (s.infoHash ? `magnet:?xt=urn:btih:${s.infoHash}` : '');
-      const { pills, formattedSize } = parseStreamBadges(s);
-      const badgesHtml = showSize && (pills.length || formattedSize)
-        ? `<div class="stream-quality-pills">
-            ${pills.map((p) => `<span class="stream-q-pill">${esc(p)}</span>`).join('')}
-            ${formattedSize ? `<span class="stream-q-pill size">${esc(formattedSize)}</span>` : ''}
-          </div>`
-        : '';
-
-      const iconHtml = g.addon_logo
-        ? `<img src="${esc(g.addon_logo)}" alt="" decoding="async" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" /><span style="display:none;align-items:center;justify-content:center;">${ADDON_PUZZLE_SVG}</span>`
-        : ADDON_PUZZLE_SVG;
-
-      if (mobileStreams) {
-        const lines = desc.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 7);
-        const sizeLabel = showSize ? formattedSize : '';
-        return `
-          <button class="stream-card-btn stream-card-mobile" data-stream-idx="${idx}" ${playable ? '' : 'disabled'}>
-            <div class="stream-card-title">${esc(streamTitle)}</div>
-            ${lines.length ? `<div class="stream-card-lines">${lines.map((line) => `<span>${esc(line)}</span>`).join('')}</div>` : ''}
-            ${sizeLabel ? `<span class="stream-card-size">TAMANHO ${esc(sizeLabel)}</span>` : ''}
-          </button>
-        `;
-      }
-
+      const { formattedSize } = parseStreamBadges(s);
+      const lines = desc.split('\n').map((line) => line.trim()).filter(Boolean);
       return `
-        <button class="stream-card-btn" data-stream-idx="${idx}" ${playable ? '' : 'disabled'}>
-          <div class="stream-card-main">
-            ${badgesTop ? badgesHtml : ''}
-            <div class="stream-quality-name">${esc(streamTitle)}</div>
-            ${desc ? `<div class="stream-desc-col">${esc(desc)}</div>` : ''}
-            ${!badgesTop ? badgesHtml : ''}
-          </div>
-          ${showLogo ? `
-            <div class="stream-card-provider">
-              <div class="stream-provider-icon-wrap">${iconHtml}</div>
-              <span class="stream-provider-label">${esc(g.addon_name)}</span>
-            </div>
-          ` : ''}
+        <button class="stream-card-btn stream-card-mobile" data-stream-idx="${idx}" ${playable ? '' : 'disabled'}>
+          <div class="stream-card-title">${esc(streamTitle)}</div>
+          ${lines.length ? `<div class="stream-card-lines">${lines.map((line) => `<span>${esc(line)}</span>`).join('')}</div>` : ''}
+          ${showSize && formattedSize ? `<span class="stream-card-size">TAMANHO ${esc(formattedSize)}</span>` : ''}
         </button>
       `;
     }).join('');
@@ -4664,7 +4865,10 @@ function renderStreamsView(ctx, stillSearching) {
     return `
       <div class="stream-group-block">
         <div class="stream-group-header">
-          <span>${esc(g.addon_name)}</span>
+          <span class="stream-group-title">
+            ${showLogo ? `<span class="stream-group-logo">${groupLogoHtml}</span>` : ''}
+            <span>${esc(g.addon_name)}</span>
+          </span>
           ${searchingHere ? '<span class="stream-group-searching">Buscando…</span>' : ''}
         </div>
         <div class="stream-group-cards">${cardsHtml}</div>
@@ -4749,6 +4953,16 @@ function renderStreamsView(ctx, stillSearching) {
   }
 
   const playEntry = (s, g, url, headers, epSubtitle, forceExternal) => {
+    // Um clique manual encerra qualquer cadeia de fallback pendente.
+    if (!streamChainStarting && streamFallbackChain) {
+      clearTimeout(streamFallbackChain.timer);
+      streamFallbackChain = null;
+    }
+    rememberLastStream(ctx, {
+      url,
+      name: ((s.name || s.title || '').split('\n')[0] || '').trim() || g.addon_name,
+      addonId: g.addon_id,
+    });
     const extraAudio = ctx.audioSourceUrl && ctx.audioSourceUrl !== url ? ctx.audioSourceUrl : null;
     if (forceExternal) {
       launchConnectedExternal(url, headers, s, ctx, extraAudio)
@@ -4783,6 +4997,18 @@ function renderStreamsView(ctx, stillSearching) {
       videos: ctx.videos || [],
       audioUrl: extraAudio,
     });
+  };
+
+  // A seleção automática usa exatamente o mesmo fluxo do clique no card.
+  currentStreamEntries = flatStreams;
+  currentStreamPlay = (entry, forceExternal) => {
+    const s = entry.stream;
+    const g = entry.group;
+    const headers = s.behaviorHints?.proxyHeaders?.request || null;
+    const epSubtitle = ctx.episode
+      ? `T${ctx.episode.season ?? 1} E${ctx.episode.episode ?? ctx.episode.number ?? 1} • ${ctx.episode.title || ctx.episode.name || ''}`
+      : (s.name || '');
+    playEntry(s, g, streamEntryUrl(entry), headers, epSubtitle, Boolean(forceExternal));
   };
 
   listEl.querySelectorAll('[data-stream-idx]').forEach((btn) => {
@@ -5783,6 +6009,9 @@ function buildPlayerControlsObject(extra = {}) {
 
   return {
     title: ctx.title || '',
+    isLiveChannel: /^(channel|live|iptv)$/i.test(ctx.mediaType) ||
+      /^(tv|cs:channel|channel|iptv):/i.test(ctx.contentId) ||
+      (ctx.mediaType === 'tv' && !/^(tt|tmdb:|kitsu:)/i.test(ctx.contentId)),
     seekPreview: ctx.seekPreview,
     episodeText: ctx.subtitle || '',
     streamTitle: ctx.streamTitle || '',
@@ -6868,6 +7097,7 @@ async function startInAppPlayback(req) {
     activePlayerCtx.latestState = st;
     if (st.active) {
       if (!st.loading) activePlayerCtx.hadFirstReady = true;
+      if (!st.loading) markStreamSourceReady();
       if (partyLive.active) {
         const memberStatus = st.loading ? (activePlayerCtx.hadFirstReady ? 'buffering' : 'loading') : 'ready';
         reportPartyPlayerStatus(memberStatus, partyMediaKey());
@@ -7415,6 +7645,7 @@ function mountWebviewHtml5Player(req) {
     const prevEnded = ctx.latestState?.ended;
     const prevPaused = ctx.latestState?.paused;
     const isLoading = (!hasReadyData || isWaiting) && !video.error && !video.ended;
+    if (!isLoading) markStreamSourceReady();
     const st = {
       active: true,
       paused: video.paused,
@@ -7573,6 +7804,7 @@ function mountWebviewHtml5Player(req) {
     isWaiting = false;
     const msg = 'Formato não suportado pelo WebView. Tente outro stream.';
     if (statusEl) statusEl.textContent = msg;
+    notifyStreamSourceFailed();
     if (activePlayerCtx) {
       activePlayerCtx.playbackErrorMessage = msg;
       pushPlayerControls();
@@ -8300,6 +8532,7 @@ async function loadDiscoverPage(reset) {
   const gridEl = document.getElementById('discover-grid');
   const statusEl = document.getElementById('discover-status');
   const loadBtn = document.getElementById('btn-discover-load-more');
+  gridEl.dataset.catalogType = activeCat.type;
   const skipVal = reset ? 0 : discoverItems.length;
   const reqParams = {
     manifestUrl: activeCat.manifestUrl,
@@ -8386,11 +8619,11 @@ function syncLibraryStyleUi() {
   const styleBtn = document.getElementById('btn-library-style');
   if (styleBtn) {
     const isClassic = (appSettings?.library_style || 'mobile') === 'classic';
-    styleBtn.textContent = isClassic ? 'Modo: Clássico' : 'Modo: Android';
+    styleBtn.textContent = isClassic ? 'Modo: Simkl' : 'Modo: Clássico';
     styleBtn.classList.toggle('is-classic', isClassic);
     styleBtn.title = isClassic
-      ? 'Biblioteca no modo clássico (clique para usar o layout do Android)'
-      : 'Biblioteca igual ao Android (clique para usar o modo clássico)';
+      ? 'Biblioteca no modo Simkl (clique para usar a biblioteca Clássico)'
+      : 'Biblioteca Clássico original (clique para usar o modo Simkl)';
   }
   const layoutBtn = document.getElementById('btn-library-layout');
   if (layoutBtn) {
@@ -10111,7 +10344,7 @@ function applySettingsToUi(s, patch = null) {
   document.getElementById('set-blur-episodes').checked = !!s.blur_unwatched_episodes;
   document.getElementById('set-show-addon-logo').checked = s.show_addon_logo !== false;
   document.getElementById('set-show-size-badge').checked = s.show_file_size_badge !== false;
-  document.getElementById('set-cw-style').value = s.cw_style || 'card';
+  syncCwStyleOptions(s.cw_style || 'card');
   document.getElementById('set-detail-bg-mode').value = s.detail_bg_mode || 'cinematic';
   document.getElementById('set-streams-bg-mode').value = s.streams_bg_mode || 'cover';
   const dnsProv = document.getElementById('set-dns-provider');
@@ -10153,6 +10386,21 @@ function applyPlaybackForm(s) {
     else el.value = value;
   });
 
+  const reuseLastEl = document.getElementById('set-reuse-last-stream');
+  if (reuseLastEl) reuseLastEl.checked = Boolean(s.reuse_last_stream);
+  const cacheHoursEl = document.getElementById('set-last-stream-cache');
+  if (cacheHoursEl) cacheHoursEl.value = String(s.last_stream_cache_hours || 24);
+  const autoSelectEl = document.getElementById('set-auto-select-stream');
+  if (autoSelectEl) autoSelectEl.checked = Boolean(s.auto_select_stream);
+  const selectRegexEl = document.getElementById('set-stream-select-regex');
+  if (selectRegexEl) selectRegexEl.value = s.stream_select_regex || DEFAULT_STREAM_SELECT_REGEX;
+  const fallbackEl = document.getElementById('set-fallback-next-source');
+  if (fallbackEl) fallbackEl.checked = s.fallback_next_source !== false;
+  const fallbackCountEl = document.getElementById('set-fallback-source-count');
+  if (fallbackCountEl) fallbackCountEl.value = String(s.fallback_source_count ?? 2);
+  const startTimeoutEl = document.getElementById('set-source-start-timeout');
+  if (startTimeoutEl) startTimeoutEl.value = String(s.source_start_timeout_secs || 20);
+
   document.getElementById('set-skip-enabled').checked = s.skip_intro_enabled !== false;
   document.getElementById('set-autoskip-intro').checked = !!s.auto_skip_intro;
   document.getElementById('set-autoskip-recap').checked = !!s.auto_skip_recap;
@@ -10193,6 +10441,28 @@ function persistSettingsPatch(patch) {
   return saved;
 }
 
+// --- Formato dos cards de "Continuar Assistindo" ---
+const CW_STYLE_OPTIONS = ['card', 'wide', 'poster'];
+
+function syncCwStyleOptions(style) {
+  const active = CW_STYLE_OPTIONS.includes(style) ? style : 'card';
+  document.querySelectorAll('[data-cw-style]').forEach((btn) => {
+    const isActive = btn.dataset.cwStyle === active;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+  });
+}
+
+document.querySelectorAll('[data-cw-style]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const style = btn.dataset.cwStyle;
+    if (!CW_STYLE_OPTIONS.includes(style)) return;
+    syncCwStyleOptions(style);
+    renderContinueWatchingRow();
+    await persistSettingsPatch({ cw_style: style });
+  });
+});
+
 document.getElementById('toggle-amoled').addEventListener('change', (e) => {
   persistSettingsPatch({ amoled_black: e.target.checked });
 });
@@ -10232,14 +10502,13 @@ document.getElementById('btn-apply-custom-theme').addEventListener('click', () =
   ['set-blur-episodes', 'blur_unwatched_episodes', 'checked'],
   ['set-show-addon-logo', 'show_addon_logo', 'checked'],
   ['set-show-size-badge', 'show_file_size_badge', 'checked'],
-  ['set-cw-style', 'cw_style', 'value'],
   ['set-detail-bg-mode', 'detail_bg_mode', 'value'],
   ['set-streams-bg-mode', 'streams_bg_mode', 'value'],
 ].forEach(([elId, key, prop]) => {
   document.getElementById(elId)?.addEventListener('change', async (e) => {
     await persistSettingsPatch({ [key]: e.target[prop] });
     if (key === 'show_hero') renderHero();
-    if (key === 'cw_style' || key === 'blur_unwatched_episodes') renderContinueWatchingRow();
+    if (key === 'blur_unwatched_episodes') renderContinueWatchingRow();
     if (key === 'library_style') {
       syncLibraryStyleUi();
       renderFilteredLibrary();
@@ -10261,6 +10530,13 @@ document.getElementById('btn-save-settings').addEventListener('click', async () 
     auto_subtitle_select: document.getElementById('set-auto-sub').checked,
     subtitle_strip_sdh: document.getElementById('set-sub-sdh').checked,
     night_mode: document.getElementById('set-night-mode').value,
+    reuse_last_stream: document.getElementById('set-reuse-last-stream').checked,
+    last_stream_cache_hours: Number(document.getElementById('set-last-stream-cache').value) || 24,
+    auto_select_stream: document.getElementById('set-auto-select-stream').checked,
+    stream_select_regex: document.getElementById('set-stream-select-regex').value.trim() || DEFAULT_STREAM_SELECT_REGEX,
+    fallback_next_source: document.getElementById('set-fallback-next-source').checked,
+    fallback_source_count: Number(document.getElementById('set-fallback-source-count').value) || 0,
+    source_start_timeout_secs: Number(document.getElementById('set-source-start-timeout').value) || 20,
     playback: Object.fromEntries(Array.from(document.querySelectorAll('[data-playback]'), el =>
       [el.dataset.playback, el.type === 'checkbox' ? el.checked : el.value])),
     mpv_path: document.getElementById('set-mpv-path').value.trim(),

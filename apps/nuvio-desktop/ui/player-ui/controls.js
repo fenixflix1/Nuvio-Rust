@@ -576,10 +576,12 @@ const syncTouchLockedProgress = (positionMs, durationMs) => {
   const dur = Math.max(0, Number(durationMs) || 0);
   const pos = Math.max(0, Number(positionMs) || 0);
   const pct = dur > 0 ? Math.max(0, Math.min(100, (pos / dur) * 100)) : 0;
-  if (touchLockedProgress) touchLockedProgress.style.width = `${pct}%`;
+  if (touchLockedProgress) touchLockedProgress.style.width = state.isLiveChannel ? "100%" : `${pct}%`;
   if (touchLockedTime) {
     const cleanDur = dur - (dur % 1000);
-    if (timeLabelShowRemaining) {
+    if (state.isLiveChannel) {
+      setTextContent(touchLockedTime, "Ao vivo");
+    } else if (timeLabelShowRemaining) {
       const remaining = Math.max(0, cleanDur - pos + (pos % 1000 === 0 ? 0 : 1000));
       setTextContent(touchLockedTime, `-${formatTime(remaining)}`);
     } else {
@@ -1023,12 +1025,16 @@ const setProgress = (positionMs, durationMs, bufferedPositionMs) => {
   const percent = durationMs > 0 ? Math.max(0, Math.min(100, positionMs / durationMs * 100)) : 0;
   const bufferPercent = bufferedPositionMs > 0 ?
     Math.max(0, Math.min(100, bufferedPositionMs / durationMs * 100)) : 0;
-  seek.value = Math.round(percent * 10);
-  seek.style.setProperty("--progress", `${percent}%`);
+  seek.disabled = Boolean(state.isLiveChannel);
+  seek.classList.toggle("live-loading", Boolean(state.isLiveChannel && state.isLoading));
+  seek.value = state.isLiveChannel ? 1000 : Math.round(percent * 10);
+  seek.style.setProperty("--progress", state.isLiveChannel ? "100%" : `${percent}%`);
   seek.style.setProperty("--bufferProgress", `${bufferPercent}%`);
   if (timeLabel) {
     durationMs = durationMs - (durationMs % 1000);
-    if (timeLabelShowRemaining) {
+    if (state.isLiveChannel) {
+      setTextContent(timeLabel, "Ao vivo");
+    } else if (timeLabelShowRemaining) {
       let remainingTimeMs = durationMs - positionMs + (positionMs % 1000 == 0 ? 0 : 1000);
       setTextContent(timeLabel, `-${formatTime(remainingTimeMs)}`);
     } else {
@@ -3804,6 +3810,7 @@ volumeButton.addEventListener("click", () => {
 });
 
 timeLabel.addEventListener("click", () => {
+  if (state.isLiveChannel) return;
   noteChromeActivity();
   timeLabelShowRemaining = !timeLabelShowRemaining;
   renderChrome();

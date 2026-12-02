@@ -27,11 +27,19 @@ impl Default for PlaybackOptions {
     }
 }
 
+/// Filtros de ampliação que o player integrado só aplica depois de conhecer a
+/// altura real da fonte (ver `player::apply_upscale_for_height`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UpscalePlan {
+    pub scaler: &'static str,
+}
+
 pub struct VideoOptions {
     pub options: Vec<(&'static str, &'static str)>,
     pub config: Option<PathBuf>,
     pub alang: Option<String>,
     pub slang: Option<String>,
+    pub upscale: Option<UpscalePlan>,
 }
 
 fn normalize_lang_token(raw: &str) -> String {
@@ -137,18 +145,21 @@ impl VideoOptions {
 impl PlaybackOptions {
     pub fn prepare(&self, anime: bool, cache: &Path) -> Result<VideoOptions, String> {
         let mut options = Vec::new();
-        if self.upscale == "always" || (self.upscale == "anime" && anime) {
-            let scaler = match self.upscale_mode.as_str() {
-                "light" => "spline36",
-                "sharp" => "ewa_lanczossharp",
-                _ => "ewa_lanczos",
-            };
-            options.extend([
-                ("scale", scaler),
-                ("cscale", scaler),
-                ("sigmoid-upscaling", "yes"),
-            ]);
-        }
+        // A ampliação fica fora de `options`: `scale`/`cscale` também custam GPU e CPU
+        // em fontes 1080p ou maiores, onde não há detalhe a recuperar. O player integrado
+        // aplica o filtro quando a altura da fonte é conhecida; o mpv externo recebe tudo
+        // de uma vez em `launch_mpv_external`.
+        let upscale = if self.upscale == "always" || (self.upscale == "anime" && anime) {
+            Some(UpscalePlan {
+                scaler: match self.upscale_mode.as_str() {
+                    "light" => "spline36",
+                    "sharp" => "ewa_lanczossharp",
+                    _ => "ewa_lanczos",
+                },
+            })
+        } else {
+            None
+        };
         if self.svp {
             let socket = if cfg!(windows) {
                 "mpvpipe"
@@ -175,13 +186,56 @@ impl PlaybackOptions {
             config,
             alang: None,
             slang: None,
+            upscale,
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::expand_mpv_lang_list;
+    use super::{PlaybackOptions, expand_mpv_lang_list};
+    use std::path::Path;
+
+    #[test]
+    fn upscale_filters_wait_for_the_player_height_check() {
+        let mut always = PlaybackOptions::default();
+        always.upscale = "always".into();
+        always.upscale_mode = "sharp".into();
+        let prepared = always.prepare(false, Path::new(".")).expect("prepare");
+        assert_eq!(
+            prepared.upscale.map(|plan| plan.scaler),
+            Some("ewa_lanczossharp")
+        );
+        assert!(prepared.options.iter().all(|(key, _)| *key != "scale"
+            && *key != "cscale"
+            && *key != "sigmoid-upscaling"));
+
+        let mut anime_only = PlaybackOptions::default();
+        anime_only.upscale = "anime".into();
+        assert!(
+            anime_only
+                .prepare(false, Path::new("."))
+                .expect("prepare")
+                .upscale
+                .is_none()
+        );
+        assert_eq!(
+            anime_only
+                .prepare(true, Path::new("."))
+                .expect("prepare")
+                .upscale
+                .map(|plan| plan.scaler),
+            Some("ewa_lanczos")
+        );
+
+        assert!(
+            PlaybackOptions::default()
+                .prepare(true, Path::new("."))
+                .expect("prepare")
+                .upscale
+                .is_none()
+        );
+    }
 
     #[test]
     fn expands_pt_br_and_por_equivalently_for_mpv() {

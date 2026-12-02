@@ -174,6 +174,18 @@ fn default_detail_bg_mode() -> String {
 fn default_streams_bg_mode() -> String {
     "cover".to_string()
 }
+fn default_last_stream_cache_hours() -> u32 {
+    24
+}
+fn default_stream_select_regex() -> String {
+    "(?i)(TorBox)?.*(1080p|FHD|720p|480p).*(BluRay|WEB-DL|WEBRip).*(Dublado|Dual|PT-BR|PTBR).*(Dolby Atmos|Atmos|Dolby Vision|DoVi|HDR10\\+?|HDR)?".to_string()
+}
+fn default_fallback_source_count() -> u32 {
+    2
+}
+fn default_source_start_timeout_secs() -> u32 {
+    20
+}
 fn default_dns_provider() -> String {
     "cloudflare".to_string()
 }
@@ -272,6 +284,24 @@ struct DesktopSettings {
     show_addon_logo: bool,
     #[serde(default = "default_true_val")]
     show_file_size_badge: bool,
+    /// Reproduzir automaticamente a última stream funcional deste filme/episódio.
+    #[serde(default)]
+    reuse_last_stream: bool,
+    /// Validade do cache da última stream, em horas.
+    #[serde(default = "default_last_stream_cache_hours")]
+    last_stream_cache_hours: u32,
+    /// Escolher automaticamente a stream que casa com `stream_select_regex`.
+    #[serde(default)]
+    auto_select_stream: bool,
+    #[serde(default = "default_stream_select_regex")]
+    stream_select_regex: String,
+    /// Tentar a próxima fonte correspondente quando a atual falha ou não inicia.
+    #[serde(default = "default_true_val")]
+    fallback_next_source: bool,
+    #[serde(default = "default_fallback_source_count")]
+    fallback_source_count: u32,
+    #[serde(default = "default_source_start_timeout_secs")]
+    source_start_timeout_secs: u32,
     #[serde(default = "default_pref_audio")]
     preferred_audio_lang: String,
     #[serde(default = "default_pref_sub")]
@@ -363,6 +393,13 @@ impl Default for DesktopSettings {
             stream_badges_top: true,
             show_addon_logo: true,
             show_file_size_badge: true,
+            reuse_last_stream: false,
+            last_stream_cache_hours: default_last_stream_cache_hours(),
+            auto_select_stream: false,
+            stream_select_regex: default_stream_select_regex(),
+            fallback_next_source: true,
+            fallback_source_count: default_fallback_source_count(),
+            source_start_timeout_secs: default_source_start_timeout_secs(),
             preferred_audio_lang: default_pref_audio(),
             preferred_sub_lang: default_pref_sub(),
             secondary_preferred_audio_lang: String::new(),
@@ -3026,6 +3063,12 @@ fn launch_mpv_external(
     cmd.arg("--force-window=yes");
     for (name, value) in &options.options {
         cmd.arg(format!("--{name}={value}"));
+    }
+    // O mpv externo não observa a resolução: recebe o upscaler como antes.
+    if let Some(plan) = options.upscale {
+        cmd.arg(format!("--scale={}", plan.scaler));
+        cmd.arg(format!("--cscale={}", plan.scaler));
+        cmd.arg("--sigmoid-upscaling=yes");
     }
     if let Some(ref alang) = options.alang {
         cmd.arg(format!("--alang={alang}"));

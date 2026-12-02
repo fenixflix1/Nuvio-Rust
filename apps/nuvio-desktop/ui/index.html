@@ -272,8 +272,6 @@
               <h2 style="margin:0;">Biblioteca</h2>
             </div>
             <div class="row-gap">
-              <button class="nv-mini-btn library-style-toggle-btn" id="btn-library-style" type="button" title="Alternar entre Biblioteca Android e Modo Clássico">Modo: Android</button>
-              <button class="nv-mini-btn" id="btn-library-insights" type="button">Insights do perfil</button>
               <button class="addon-icon-btn" id="btn-library-calendar" title="Calendário de estreias">
                 <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2m0 16H5V10h14zM5 8V6h14v2z"/></svg>
               </button>
@@ -522,10 +520,10 @@
                       </select>
                     </label>
                     <label class="nv-row">
-                      <span class="nv-copy"><span class="nv-title">Modo da biblioteca</span><span class="nv-desc">Escolha entre o layout do Android ou o modo Clássico no PC e Android.</span></span>
+                      <span class="nv-copy"><span class="nv-title">Modo da biblioteca</span><span class="nv-desc">Escolha entre a biblioteca Clássico (original) ou o modo Simkl.</span></span>
                       <select class="nv-value" id="set-library-style">
-                        <option value="mobile">Android (Padrão)</option>
-                        <option value="classic">Clássico</option>
+                        <option value="mobile">Clássico (Padrão)</option>
+                        <option value="classic">Simkl</option>
                       </select>
                     </label>
                   </div>
@@ -533,20 +531,25 @@
                 <div class="nv-group">
                   <div class="nv-group-label">Home</div>
                   <div class="nv-sheet">
-                    <button class="nv-link-row" id="btn-open-home-layout" type="button">
+                    <button class="nv-row nv-link-row" id="btn-open-home-layout" type="button">
                       <span class="nv-copy"><span class="nv-title">Home Layout</span><span class="nv-desc">Ajuste o layout da Home, a visibilidade do conteúdo e o comportamento dos pôsteres.</span></span>
+                      <span class="nv-chevron">›</span>
                     </button>
-                    <button class="nv-link-row" id="btn-open-collections" type="button">
+                    <button class="nv-row nv-link-row" id="btn-open-collections" type="button">
                       <span class="nv-copy"><span class="nv-title">Coleções</span><span class="nv-desc">Crie agrupamentos personalizados de catálogos com pastas exibidos na Home.</span></span>
+                      <span class="nv-chevron">›</span>
                     </button>
-                    <button class="nv-link-row" id="btn-open-continue-watching" type="button">
+                    <button class="nv-row nv-link-row" id="btn-open-continue-watching" type="button">
                       <span class="nv-copy"><span class="nv-title">Continuar Assistindo</span><span class="nv-desc">Configurações da seção Continuar Assistindo.</span></span>
+                      <span class="nv-chevron">›</span>
                     </button>
-                    <button class="nv-link-row" id="btn-open-poster-card-style" type="button">
+                    <button class="nv-row nv-link-row" id="btn-open-poster-card-style" type="button">
                       <span class="nv-copy"><span class="nv-title">Poster Card Style</span><span class="nv-desc">Ajuste a largura dos cards e o raio dos cantos.</span></span>
+                      <span class="nv-chevron">›</span>
                     </button>
-                    <button class="nv-link-row" id="btn-open-hover-preview" type="button">
+                    <button class="nv-row nv-link-row" id="btn-open-hover-preview" type="button">
                       <span class="nv-copy"><span class="nv-title">Hover Preview</span><span class="nv-desc">Configure os cards de prévia dos pôsteres.</span></span>
+                      <span class="nv-chevron">›</span>
                     </button>
                   </div>
                 </div>
@@ -646,14 +649,38 @@
                 <div class="nv-group">
                   <div class="nv-group-label">Fileira Continuar Assistindo</div>
                   <div class="nv-sheet">
-                    <label class="nv-row">
+                    <div class="nv-row nv-row-stack">
                       <span class="nv-copy"><span class="nv-title">Formato dos cards</span><span class="nv-desc">Como os itens em andamento aparecem na Home.</span></span>
-                      <select class="nv-value" id="set-cw-style">
-                        <option value="card">Card (16:9)</option>
-                        <option value="wide">Largo (Wide)</option>
-                        <option value="poster">Pôster (2:3)</option>
-                      </select>
-                    </label>
+                      <div class="cw-style-options" role="group" aria-label="Formato dos cards">
+                        <button type="button" class="cw-style-option" data-cw-style="card" aria-pressed="false">
+                          <span class="cw-style-preview cw-style-preview-card" aria-hidden="true">
+                            <span class="cw-style-preview-title"></span>
+                            <span class="cw-style-preview-sub"></span>
+                            <span class="cw-style-preview-bar"></span>
+                          </span>
+                          <span class="cw-style-name">Card</span>
+                          <span class="cw-style-note">16:9 · título e progresso sobre a arte.</span>
+                        </button>
+                        <button type="button" class="cw-style-option" data-cw-style="wide" aria-pressed="false">
+                          <span class="cw-style-preview cw-style-preview-wide" aria-hidden="true">
+                            <span class="cw-style-preview-title"></span>
+                            <span class="cw-style-preview-sub"></span>
+                            <span class="cw-style-preview-bar"></span>
+                          </span>
+                          <span class="cw-style-name">Large Card Horizontal</span>
+                          <span class="cw-style-note">Panorâmico estilo TV, com temporada, episódio e progresso.</span>
+                        </button>
+                        <button type="button" class="cw-style-option" data-cw-style="poster" aria-pressed="false">
+                          <span class="cw-style-preview cw-style-preview-poster" aria-hidden="true">
+                            <span class="cw-style-preview-title"></span>
+                            <span class="cw-style-preview-sub"></span>
+                            <span class="cw-style-preview-bar"></span>
+                          </span>
+                          <span class="cw-style-name">Poster Card</span>
+                          <span class="cw-style-note">2:3 · foco só na arte do pôster.</span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -884,6 +911,59 @@
                     <label class="nv-row nv-row-stack">
                       <span class="nv-copy"><span class="nv-title">Caminho do player externo</span><span class="nv-desc">Deixe vazio para usar o player integrado.</span></span>
                       <input class="nv-input" type="text" id="set-mpv-path" placeholder="Automático (player integrado)" />
+                    </label>
+                  </div>
+                </div>
+
+                <div class="nv-group">
+                  <div class="nv-group-label">Seleção de streams</div>
+                  <div class="nv-sheet">
+                    <label class="nv-row">
+                      <span class="nv-copy"><span class="nv-title">Reutilizar último link</span><span class="nv-desc">Reproduzir automaticamente sua última stream funcional para este mesmo filme/episódio enquanto o cache estiver válido.</span></span>
+                      <span class="nuvio-switch"><input type="checkbox" id="set-reuse-last-stream" /><span class="nuvio-switch-track"></span></span>
+                    </label>
+                    <label class="nv-row">
+                      <span class="nv-copy"><span class="nv-title">Duração do cache do último link</span></span>
+                      <select class="nv-value" id="set-last-stream-cache">
+                        <option value="1">1 hora</option>
+                        <option value="6">6 horas</option>
+                        <option value="24">1 dia</option>
+                        <option value="72">3 dias</option>
+                        <option value="168">7 dias</option>
+                      </select>
+                    </label>
+                    <label class="nv-row">
+                      <span class="nv-copy"><span class="nv-title">Seleção automática de stream</span><span class="nv-desc">Reproduzir a primeira stream que casar com o padrão regex.</span></span>
+                      <span class="nuvio-switch"><input type="checkbox" id="set-auto-select-stream" /><span class="nuvio-switch-track"></span></span>
+                    </label>
+                    <label class="nv-row nv-row-stack">
+                      <span class="nv-copy"><span class="nv-title">Padrão regex</span><span class="nv-desc">Aplicado ao nome, título e descrição de cada stream. Aceita o prefixo (?i) para ignorar maiúsculas/minúsculas.</span></span>
+                      <textarea class="nv-input" id="set-stream-select-regex" rows="4" spellcheck="false" placeholder="(?i)(1080p|720p).*(Dublado|Dual)"></textarea>
+                    </label>
+                    <label class="nv-row">
+                      <span class="nv-copy"><span class="nv-title">Usar a próxima fonte em caso de falha</span><span class="nv-desc">Se a fonte falhar ou não iniciar a tempo, tenta as próximas fontes correspondentes em silêncio.</span></span>
+                      <span class="nuvio-switch"><input type="checkbox" id="set-fallback-next-source" /><span class="nuvio-switch-track"></span></span>
+                    </label>
+                    <label class="nv-row">
+                      <span class="nv-copy"><span class="nv-title">Fontes para tentar em caso de falha</span></span>
+                      <select class="nv-value" id="set-fallback-source-count">
+                        <option value="1">1</option>
+                        <option value="2">2</option>
+                        <option value="3">3</option>
+                        <option value="4">4</option>
+                        <option value="5">5</option>
+                      </select>
+                    </label>
+                    <label class="nv-row">
+                      <span class="nv-copy"><span class="nv-title">Tempo para uma fonte iniciar</span><span class="nv-desc">Se o vídeo não começar dentro desse tempo, a próxima fonte é tentada.</span></span>
+                      <select class="nv-value" id="set-source-start-timeout">
+                        <option value="10">10s</option>
+                        <option value="15">15s</option>
+                        <option value="20">20s</option>
+                        <option value="30">30s</option>
+                        <option value="45">45s</option>
+                        <option value="60">60s</option>
+                      </select>
                     </label>
                   </div>
                 </div>
@@ -1361,6 +1441,20 @@
                     <div class="nv-row">
                       <span class="nv-copy"><span class="nv-title">Como funciona no PC</span><span class="nv-desc">O Discord não permite login web para status. Abra o Discord, Vesktop ou WebCord no PC e clique em <strong>Conectar agora</strong> (ou use o bridge arRPC se abrir pelo navegador). No Serein, ative Game Activity antes.</span></span>
                     </div>
+                  </div>
+                </div>
+
+                <div class="nv-group">
+                  <div class="nv-group-label">Diagnóstico</div>
+                  <div class="nv-sheet">
+                    <div class="nv-row">
+                      <span class="nv-copy">
+                        <span class="nv-title">Métricas de runtime</span>
+                        <span class="nv-desc">Mede CPU/memória do app e do WebKit e o estado do player (VO, upscale). O monitor coleta amostras a cada 30 s.</span>
+                      </span>
+                      <button class="btn-ghost nv-mini-btn" id="btn-runtime-metrics" type="button">Medir agora</button>
+                    </div>
+                    <pre id="runtime-metrics" class="runtime-metrics" hidden></pre>
                   </div>
                 </div>
 
