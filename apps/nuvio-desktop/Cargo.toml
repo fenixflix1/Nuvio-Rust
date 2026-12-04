@@ -28,4 +28,3 @@ rand.workspace = true
 libloading.workspace = true
 raw-window-handle = "0.6"
 jni = "0.21"
-ndk-context = "0.1"

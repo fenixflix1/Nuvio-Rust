@@ -14,23 +14,41 @@
 use std::path::Path;
 
 const FLAG_GRANT_READ_URI_PERMISSION: i32 = 0x0000_0001;
-const FLAG_ACTIVITY_NEW_TASK: i32 = 0x1000_0000;
 const FILE_PROVIDER_SUFFIX: &str = ".nuvio.fileprovider";
 
-pub fn install_apk(apk_path: &Path) -> Result<(), String> {
-    use jni::objects::{JObject, JValue};
-    use jni::JavaVM;
+#[cfg(target_os = "android")]
+pub async fn install_apk(app: &tauri::AppHandle, apk_path: &Path) -> Result<(), String> {
+    use tauri::Manager;
 
-    let ctx = ndk_context::android_context();
-    let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) }
-        .map_err(|e| format!("JVM indisponível: {e}"))?;
-    let mut env = vm
-        .attach_current_thread()
-        .map_err(|e| format!("Falha ao anexar a thread à JVM: {e}"))?;
-    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+    let window = app
+        .get_webview_window("main")
+        .ok_or("Janela principal indisponível")?;
+    let path = apk_path.to_owned();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    window
+        .with_webview(move |wv| {
+            wv.jni_handle().exec(move |env, activity, _| {
+                let result = launch_installer(env, activity, &path);
+                if env.exception_check().unwrap_or(false) {
+                    let _ = env.exception_clear();
+                }
+                let _ = tx.send(result);
+            });
+        })
+        .map_err(|e| e.to_string())?;
+    rx.await
+        .map_err(|_| "A janela do aplicativo foi fechada".to_string())?
+}
+
+fn launch_installer(
+    env: &mut jni::JNIEnv<'_>,
+    context: &jni::objects::JObject<'_>,
+    apk_path: &Path,
+) -> Result<(), String> {
+    use jni::objects::JValue;
 
     let package = env
-        .call_method(&context, "getPackageName", "()Ljava/lang/String;", &[])
+        .call_method(context, "getPackageName", "()Ljava/lang/String;", &[])
         .and_then(|value| value.l())
         .map_err(|e| format!("Falha ao ler o pacote do app: {e}"))?;
     let package: String = env
@@ -43,11 +61,11 @@ pub fn install_apk(apk_path: &Path) -> Result<(), String> {
     let sdk_int = env
         .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")
         .and_then(|v| v.i())
-        .unwrap_or(0);
+        .map_err(|e| format!("Falha ao identificar versão do Android: {e}"))?;
     if sdk_int >= 26 {
         let pm = env
             .call_method(
-                &context,
+                context,
                 "getPackageManager",
                 "()Landroid/content/pm/PackageManager;",
                 &[],
@@ -57,7 +75,7 @@ pub fn install_apk(apk_path: &Path) -> Result<(), String> {
         let can_install = env
             .call_method(&pm, "canRequestPackageInstalls", "()Z", &[])
             .and_then(|v| v.z())
-            .unwrap_or(true);
+            .map_err(|e| format!("Falha ao consultar permissão de instalação: {e}"))?;
         if !can_install {
             let perm_intent = env
                 .new_object("android/content/Intent", "()V", &[])
@@ -92,18 +110,12 @@ pub fn install_apk(apk_path: &Path) -> Result<(), String> {
             )
             .map_err(|e| e.to_string())?;
             env.call_method(
-                &perm_intent,
-                "addFlags",
-                "(I)Landroid/content/Intent;",
-                &[JValue::Int(FLAG_ACTIVITY_NEW_TASK)],
-            )
-            .map_err(|e| e.to_string())?;
-            let _ = env.call_method(
-                &context,
+                context,
                 "startActivity",
                 "(Landroid/content/Intent;)V",
                 &[JValue::Object(&perm_intent)],
-            );
+            )
+            .map_err(|e| format!("Falha ao abrir a permissão de instalação: {e}"))?;
             return Err(
                 "Ative 'Permitir desta fonte' para o Nuvio nas configurações abertas e toque em instalar novamente."
                     .to_string(),
@@ -125,13 +137,29 @@ pub fn install_apk(apk_path: &Path) -> Result<(), String> {
     let authority = env
         .new_string(format!("{package}{FILE_PROVIDER_SUFFIX}"))
         .map_err(|e| e.to_string())?;
+    let loader = env
+        .call_method(context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])
+        .and_then(|v| v.l())
+        .map_err(|e| format!("Falha ao acessar as classes do aplicativo: {e}"))?;
+    let name = env
+        .new_string("androidx.core.content.FileProvider")
+        .map_err(|e| e.to_string())?;
+    let provider = env
+        .call_method(
+            &loader,
+            "loadClass",
+            "(Ljava/lang/String;)Ljava/lang/Class;",
+            &[JValue::Object(&name)],
+        )
+        .and_then(|v| v.l())
+        .map_err(|e| format!("Falha ao localizar FileProvider: {e}"))?;
     let uri = env
         .call_static_method(
-            "androidx/core/content/FileProvider",
+            jni::objects::JClass::from(provider),
             "getUriForFile",
             "(Landroid/content/Context;Ljava/lang/String;Ljava/io/File;)Landroid/net/Uri;",
             &[
-                JValue::Object(&context),
+                JValue::Object(context),
                 JValue::Object(&authority),
                 JValue::Object(&file),
             ],
@@ -167,16 +195,12 @@ pub fn install_apk(apk_path: &Path) -> Result<(), String> {
         &intent,
         "addFlags",
         "(I)Landroid/content/Intent;",
-        &[JValue::Int(
-            FLAG_GRANT_READ_URI_PERMISSION | FLAG_ACTIVITY_NEW_TASK,
-        )],
+        &[JValue::Int(FLAG_GRANT_READ_URI_PERMISSION)],
     )
     .map_err(|e| e.to_string())?;
 
-    // O contexto guardado pelo runtime é o Application (não a Activity), por isso
-    // o FLAG_ACTIVITY_NEW_TASK acima é obrigatório aqui.
     env.call_method(
-        &context,
+        context,
         "startActivity",
         "(Landroid/content/Intent;)V",
         &[JValue::Object(&intent)],

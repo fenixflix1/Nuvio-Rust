@@ -362,6 +362,7 @@
           <div class="settings-layout">
             <div class="settings-categories">
               <h2>Configurações</h2>
+              <input type="search" aria-label="Buscar configurações" id="settings-search-input" placeholder="Buscar configurações..." class="settings-search-box" />
               <div class="settings-group-label">Você</div>
               <div class="settings-cat-group">
                 <button class="settings-cat-btn active" data-settings-sec="account">
@@ -380,7 +381,6 @@
                   <span class="settings-cat-chevron" aria-hidden="true">›</span>
                 </button>
               </div>
-              <input type="text" id="settings-search-input" placeholder="Buscar configurações..." class="settings-search-box" />
               <div class="settings-group-label">Visual</div>
               <div class="settings-cat-group">
                 <button class="settings-cat-btn" data-settings-sec="appearance">
@@ -595,18 +595,13 @@
                       </div>
                     </div>
                     <label class="nv-row"><span class="nv-copy"><span class="nv-title">Desfocar miniaturas de episódios não assistidos</span></span><span class="nuvio-switch"><input type="checkbox" id="set-blur-episodes" /><span class="nuvio-switch-track"></span></span></label>
-                    <div class="nv-row nv-row-stack">
-                      <span class="nv-copy">
-                        <span class="nv-title">Seções da tela de detalhes</span>
-                        <span class="nv-desc">Ative, desative e ordene as seções: ações, visão geral, produção, elenco, trailers, episódios, detalhes, coleção e mais como este.</span>
-                      </span>
-                      <div class="nv-order-list" id="detail-sections-list"></div>
-                      <div class="nv-form-row">
-                        <button class="btn-ghost" id="btn-detail-sections-reset" type="button">Restaurar padrão</button>
-                        <span class="status-text" id="detail-sections-status" role="status"></span>
-                      </div>
-                    </div>
                   </div>
+                  <div class="detail-sections-heading">
+                    <span class="nv-group-label">Seções</span>
+                    <button class="btn-ghost" id="btn-detail-sections-reset" type="button">Redefinir para padrão</button>
+                  </div>
+                  <div class="nv-sheet" id="detail-sections-list"></div>
+                  <span class="status-text" id="detail-sections-status" role="status"></span>
                 </div>
               </div>
 

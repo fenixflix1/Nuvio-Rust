@@ -622,6 +622,30 @@ const setTouchLocked = locked => {
   syncPipLockLabels();
 };
 
+const landscapeQuery = window.matchMedia("(orientation: landscape)");
+const androidToolbar = document.querySelector(".action-pill");
+const androidToolbarButtons = [
+  ...["subtitles", "audio", "sources", "speed", "resize"].map(command =>
+    androidToolbar.querySelector(`[data-command="${command}"]`)),
+  pipButton, streamInfoButton, episodesButton, chaptersButton, nextEpisodeButton,
+  videoSettingsButton, submitIntroButton, fullscreenButton,
+].map(button => {
+  const anchor = document.createComment("");
+  button.before(anchor);
+  return { button, anchor, fromHeader: button.classList.contains("header-button") };
+});
+
+function syncAndroidToolbar(enabled) {
+  if (root.classList.contains("android-landscape") === enabled) return;
+  root.classList.toggle("android-landscape", enabled);
+  for (const { button, anchor, fromHeader } of androidToolbarButtons) {
+    if (fromHeader) button.classList.toggle("action", enabled);
+    if (enabled) androidToolbar.insertBefore(button, moreActionsButton);
+    else anchor.after(button);
+  }
+  document.querySelector("#backButton use").setAttribute("href", enabled ? "#icon-back" : "#icon-close");
+}
+
 const syncMobileOverflowActions = () => {
   const pillButtons = Array.from(
     document.querySelectorAll(".action-pill .action[data-command]:not(#toggle)"),
@@ -2947,6 +2971,9 @@ const renderChrome = () => {
   const isPlaying = Boolean(state.isPlaying);
   const showError = renderPlaybackError();
   const mobileTouch = isMobileTouchMode();
+  const androidLandscape = Boolean(state.isAndroidPlayer && landscapeQuery.matches && !state.isInPip);
+  syncAndroidToolbar(androidLandscape);
+  document.getElementById("androidSourcesShortcut").hidden = !(androidLandscape && state.showSources);
   root.classList.toggle("mobile-touch", mobileTouch);
   root.classList.toggle("pip-mode", Boolean(state.isInPip));
   if (!state.isInPip && isPipLocked) setPipLocked(false);
@@ -2961,7 +2988,7 @@ const renderChrome = () => {
   syncParentalGuide(showOpening || showError);
 
   setTextContent(title, state.title || "");
-  setText(episode, state.episodeText);
+  setText(episode, state.episodeText || (androidLandscape ? state.releaseYear : ""));
   setText(streamTitle, state.streamTitle);
   setText(providerName, state.providerName);
   setTextContent(headerTitle, state.title || "");
@@ -5038,3 +5065,5 @@ setProgress(0, 0, 0);
 focusShortcutRoot();
 render();
 send("controlsReady", 0);
+
+landscapeQuery.addEventListener("change", renderChrome);

@@ -16,11 +16,6 @@ const DETAIL_SECTION_DEFS = [
 
 const DETAIL_SECTION_IDS = DETAIL_SECTION_DEFS.map((def) => def.id);
 
-const DETAIL_ICON_UP = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 5l6 7h-4v7h-4v-7H6z"/></svg>';
-const DETAIL_ICON_DOWN = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 19l-6-7h4V5h4v7h4z"/></svg>';
-const DETAIL_ICON_EYE = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M12 5c-5 0-9 4.5-10 7 1 2.5 5 7 10 7s9-4.5 10-7c-1-2.5-5-7-10-7m0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8m0-2a2 2 0 1 0 0-4 2 2 0 0 0 0 4"/></svg>';
-const DETAIL_ICON_EYE_OFF = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M2 4.3 3.3 3 21 20.7 19.7 22l-2.6-2.6A11 11 0 0 1 12 20C7 20 3 15.5 2 13a12 12 0 0 1 4.2-5.1zM12 6c5 0 9 4.4 10 6.9a12 12 0 0 1-3 3.9L15.6 13a4 4 0 0 0-5.1-5.1L8.5 6.4A11 11 0 0 1 12 6"/></svg>';
-
 function detailSectionDef(id) {
   return DETAIL_SECTION_DEFS.find((def) => def.id === id) || null;
 }
@@ -93,7 +88,10 @@ function moveDetailSection(id, direction) {
   if (detailSectionDef(order[target])?.fixed || detailSectionDef(id)?.fixed) return;
   const next = [...order];
   [next[index], next[target]] = [next[target], next[index]];
-  saveDetailLayoutPatch({ detail_sections: next }).then(renderDetailLayoutSettings);
+  saveDetailLayoutPatch({ detail_sections: next }).then(() => {
+    renderDetailLayoutSettings();
+    document.querySelector(`[data-detail-section="${id}"] .detail-grip`)?.focus();
+  });
 }
 
 function toggleDetailSection(id) {
@@ -106,34 +104,43 @@ function renderDetailLayoutSettings() {
   const list = document.getElementById('detail-sections-list');
   if (!list) return;
   const { order, hidden } = detailLayoutSettings();
-  list.innerHTML = order.map((id, index) => {
-    const def = detailSectionDef(id) || { label: id, desc: '' };
-    const isHidden = hidden.includes(id);
-    const canUp = !def.fixed && index > 0 && !detailSectionDef(order[index - 1])?.fixed;
-    const canDown = !def.fixed && index < order.length - 1;
-    return `
-      <div class="nv-order-row${isHidden ? ' is-off' : ''}${def.fixed ? ' is-fixed' : ''}" data-detail-section="${id}">
-        <span class="nv-order-index">${index + 1}</span>
-        <span class="nv-copy">
-          <span class="nv-title">${def.label}</span>
-          <span class="nv-desc">${def.desc}${def.fixed ? ' <em>(fica no topo)</em>' : ''}</span>
-        </span>
-        <span class="nv-order-actions">
-          ${def.fixed ? '' : `
-            <button type="button" data-order-move="up" title="Subir" aria-label="Subir" ${canUp ? '' : 'disabled'}>${DETAIL_ICON_UP}</button>
-            <button type="button" data-order-move="down" title="Descer" aria-label="Descer" ${canDown ? '' : 'disabled'}>${DETAIL_ICON_DOWN}</button>
-          `}
-          <button type="button" data-order-toggle class="nv-order-eye${isHidden ? '' : ' is-on'}" aria-pressed="${isHidden ? 'false' : 'true'}" title="${isHidden ? 'Mostrar seção' : 'Ocultar seção'}">${isHidden ? DETAIL_ICON_EYE_OFF : DETAIL_ICON_EYE}</button>
-        </span>
-      </div>
-    `;
+  // Editable sections come first in settings. Fixed sections retain their display order.
+  const rows = [...order.filter(id => !detailSectionDef(id).fixed), ...order.filter(id => detailSectionDef(id).fixed)];
+  list.innerHTML = rows.map(id => {
+    const def = detailSectionDef(id);
+    const visible = !hidden.includes(id);
+    return `<div class="nv-row" data-detail-section="${id}">
+      <span class="nv-copy"><span class="nv-title">${def.label}</span>
+        <span class="nv-desc">${def.desc}${def.fixed ? ' (fica no topo)' : ''}</span>
+        <small>${visible ? 'Visível' : 'Oculta'}</small>
+      </span>
+      <label class="nuvio-switch"><input type="checkbox" aria-label="Mostrar ${def.label}" ${visible ? 'checked' : ''}><span class="nuvio-switch-track"></span></label>
+      ${def.fixed ? '' : `<button class="detail-grip" type="button" aria-label="Reordenar ${def.label}" title="Arraste ou use as setas para cima e para baixo">☰</button>`}
+    </div>`;
   }).join('');
 
-  list.querySelectorAll('[data-detail-section]').forEach((row) => {
+  list.querySelectorAll('[data-detail-section]').forEach(row => {
     const id = row.dataset.detailSection;
-    row.querySelector('[data-order-move="up"]')?.addEventListener('click', () => moveDetailSection(id, 'up'));
-    row.querySelector('[data-order-move="down"]')?.addEventListener('click', () => moveDetailSection(id, 'down'));
-    row.querySelector('[data-order-toggle]')?.addEventListener('click', () => toggleDetailSection(id));
+    row.querySelector('input').onchange = () => toggleDetailSection(id);
+    const grip = row.querySelector('.detail-grip');
+    if (!grip) return;
+    grip.onkeydown = event => {
+      if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+      event.preventDefault();
+      moveDetailSection(id, event.key === 'ArrowUp' ? 'up' : 'down');
+    };
+    grip.onpointerdown = event => {
+      if (event.button === 0) grip.setPointerCapture(event.pointerId);
+    };
+    grip.onpointerup = event => {
+      if (!grip.hasPointerCapture(event.pointerId)) return;
+      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-detail-section]');
+      if (!target || !list.contains(target) || target === row || detailSectionDef(target.dataset.detailSection).fixed) return;
+      const next = [...order];
+      next.splice(next.indexOf(id), 1);
+      next.splice(order.indexOf(target.dataset.detailSection), 0, id);
+      saveDetailLayoutPatch({ detail_sections: next }).then(renderDetailLayoutSettings);
+    };
   });
 
   syncDetailEpisodeStyleButtons();
@@ -149,7 +156,6 @@ document.getElementById('btn-detail-sections-reset')?.addEventListener('click', 
   saveDetailLayoutPatch({
     detail_sections: [...DETAIL_SECTION_IDS],
     detail_hidden_sections: [],
-    episode_card_style: 'horizontal',
   }).then(() => {
     renderDetailLayoutSettings();
     const status = document.getElementById('detail-sections-status');

@@ -6048,6 +6048,9 @@ function buildPlayerControlsObject(extra = {}) {
       /^(tv|cs:channel|channel|iptv):/i.test(ctx.contentId) ||
       (ctx.mediaType === 'tv' && !/^(tt|tmdb:|kitsu:)/i.test(ctx.contentId)),
     seekPreview: ctx.seekPreview,
+    isAndroidPlayer: isAndroidWebView(),
+    releaseYear: ctx.releaseYear,
+    parentalWarnings: ctx.parentalWarnings,
     episodeText: ctx.subtitle || '',
     streamTitle: ctx.streamTitle || '',
     providerName: ctx.providerName || '',
@@ -7050,8 +7053,12 @@ async function startInAppPlayback(req) {
   }
 
   const subStyleCopy = { ...DEFAULT_SUBTITLE_STYLE, ...(appSettings?.subtitle_style || {}) };
+  const playerMeta = activeMetaContext?.id === req.contentId ? activeMetaContext : null;
+  const release = req.release_info || playerMeta?.full?.releaseInfo || playerMeta?.release_info || '';
   activePlayerCtx = {
     ...req,
+    releaseYear: String(release).match(/\b(?:19|20)\d{2}\b/)?.[0] || '',
+    parentalWarnings: req.parentalWarnings || playerMeta?.full?.parentalWarnings || [],
     simklResumePercent: simklResume?.progress_percent || 0,
     seekPreview: null,
     seekPreviewAfter: 0,
@@ -11552,7 +11559,12 @@ function showAppUpdateModal(info) {
   const canInstall = Boolean(info.canSelfInstall && info.assetUrl);
   installBtn.classList.toggle('hidden', !canInstall);
   installBtn.disabled = false;
-  installBtn.textContent = 'Atualizar agora';
+  const assetName = (info.assetName || '').toLowerCase();
+  if (assetName.endsWith('.appimage') || assetName.endsWith('.exe')) {
+    installBtn.textContent = 'Baixar e reiniciar';
+  } else {
+    installBtn.textContent = 'Baixar e abrir instalador';
+  }
   laterBtn.disabled = false;
   releaseBtn.disabled = false;
 
@@ -11632,16 +11644,19 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
     updateProgressUnlisten();
     updateProgressUnlisten = null;
   }
-  updateProgressUnlisten = await listen('app:update_progress', (ev) => {
-    const p = ev.payload || {};
-    const pct = Math.max(0, Math.min(100, Math.round(p.percent || 0)));
-    progressFill.style.width = `${pct}%`;
-    progressLabel.textContent = p.totalBytes > 0
-      ? `Baixando atualização: ${pct}% (${formatBytesMb(p.downloadedBytes)} / ${formatBytesMb(p.totalBytes)})`
-      : `Baixando atualização: ${formatBytesMb(p.downloadedBytes)}`;
-  });
-
   try {
+    updateProgressUnlisten = await listen('app:update_progress', (ev) => {
+      const p = ev.payload || {};
+      const pct = Math.max(0, Math.min(100, Math.floor(p.percent || 0)));
+      progressFill.style.width = `${pct}%`;
+      if (pct === 100) {
+        progressLabel.textContent = 'Download concluído. Preparando a instalação…';
+        return;
+      }
+      progressLabel.textContent = p.totalBytes > 0
+        ? `Baixando atualização: ${pct}% (${formatBytesMb(p.downloadedBytes)} / ${formatBytesMb(p.totalBytes)})`
+        : `Baixando atualização: ${formatBytesMb(p.downloadedBytes)}`;
+    });
     await invoke('install_app_update', {
       assetUrl: activeUpdateInfo.assetUrl,
       assetSize: activeUpdateInfo.assetSize ?? null,

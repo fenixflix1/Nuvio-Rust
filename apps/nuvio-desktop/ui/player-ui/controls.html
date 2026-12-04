@@ -32,6 +32,7 @@
     <symbol id="icon-flag" viewBox="0 0 24 24">
       <path d="M5 21V4.6c0-.38.21-.72.55-.89 2.15-1.08 4.18.32 6.12.32 1.58 0 3.1-.72 5.26-.72.55 0 1 .45 1 1v9.72c0 .41-.25.78-.63.93-2.03.8-3.79.1-5.46.1-1.94 0-3.55 1.13-5.84.38V21H5Z"/>
     </symbol>
+    <symbol id="icon-back" viewBox="0 0 24 24"><path d="M20 12a1 1 0 0 1-1 1H6.8l5.1 5.1-1.4 1.4L3 12l7.5-7.5 1.4 1.4L6.8 11H19a1 1 0 0 1 1 1Z"/></symbol>
     <symbol id="icon-close" viewBox="0 0 24 24">
       <path d="M6 6L18 18" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"/>
       <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"/>
@@ -207,6 +208,7 @@
           </div>
         </div>
         <nav class="header-actions" aria-label="Player actions">
+          <button class="header-button" id="androidSourcesShortcut" hidden data-command="sources" aria-label="Trocar fonte"><svg><use href="#icon-swap"></use></svg></button>
           <button class="header-button" id="submitIntroButton" data-command="submitIntro" aria-label="Submit intro"><svg><use href="#icon-flag"></use></svg></button>
           <button class="header-button" id="partyButton" type="button" aria-label="Watch party" hidden><svg><use href="#icon-party"></use></svg></button>
           <button class="header-button" id="videoSettingsButton" data-command="videoSettings" aria-label="Video settings"><svg><use href="#icon-build"></use></svg></button>

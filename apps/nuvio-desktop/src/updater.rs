@@ -407,6 +407,11 @@ async fn download_update_to(
     file.flush().map_err(|e| e.to_string())?;
     drop(file);
 
+    if let Some(size) = expected_size.filter(|size| *size > 0)
+        && downloaded_bytes != size
+    {
+        return Err(format!("Tamanho da atualização incorreto: {downloaded_bytes} de {size} bytes."));
+    }
     if let Err(err) = validate_downloaded_binary(&head, downloaded_bytes, std::env::consts::OS) {
         let _ = std::fs::remove_file(dest);
         return Err(err);
@@ -502,7 +507,7 @@ pub async fn download_and_install_update(
                 return Err(err);
             }
             Command::new("msiexec.exe")
-                .args(["/i", &msi_path.to_string_lossy(), "/passive", "/norestart"])
+                .args(["/i", &msi_path.to_string_lossy(), "/norestart"])
                 .spawn()
                 .map_err(|e| format!("Falha ao abrir instalador MSI: {e}"))?;
             return Ok(());
@@ -572,7 +577,7 @@ pub async fn download_and_install_update(
                     percent: 100.0,
                 },
             );
-            return crate::android_apk::install_apk(&apk_path);
+            return crate::android_apk::install_apk(app, &apk_path).await;
         }
         if let Err(err) = download_update_to(app, asset_url, &apk_path, expected_size).await {
             let _ = std::fs::remove_file(&apk_path);
@@ -580,7 +585,7 @@ pub async fn download_and_install_update(
             return Err(err);
         }
         let _ = std::fs::write(&meta_path, asset_url.trim());
-        crate::android_apk::install_apk(&apk_path)
+        crate::android_apk::install_apk(app, &apk_path).await
     }
 
     #[cfg(all(
