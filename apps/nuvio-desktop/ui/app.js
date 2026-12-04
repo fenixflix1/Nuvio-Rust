@@ -1185,6 +1185,15 @@ function updateProfileUi() {
       `;
     }).join('')
     : '<div class="switcher-title">Nenhum perfil encontrado</div>';
+  const settings = document.createElement('button');
+  settings.type = 'button';
+  settings.className = 'switcher-row phone-settings';
+  settings.textContent = 'Ajustes';
+  settings.addEventListener('click', () => {
+    setProfileSwitcherOpen(false);
+    setTab('settings');
+  });
+  stack.append(settings);
   stack.querySelectorAll('[data-switch-idx]').forEach((btn) => {
     btn.addEventListener('click', () => {
       stack.classList.add('hidden');

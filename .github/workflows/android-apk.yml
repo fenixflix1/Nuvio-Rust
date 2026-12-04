@@ -285,25 +285,18 @@ jobs:
         run: |
           ZIPALIGN="${ANDROID_HOME}/build-tools/34.0.0/zipalign"
           APKSIGNER="${ANDROID_HOME}/build-tools/34.0.0/apksigner"
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "Usando keystore FIXO de Repository secrets (ANDROID_KEYSTORE_BASE64)."
-            echo "$KEYSTORE_B64" | base64 -d > /tmp/release.keystore
-            KS="/tmp/release.keystore"
-            PASS="${KEYSTORE_PASS}"
-            ALIAS="${KEY_ALIAS:-nuvio}"
-          else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 vazio — usando keystore aleatorio temporario. Confira se criou em Repository secrets (nao em Environments)."
-            keytool -genkey -v -keystore /tmp/ci-debug.keystore -storepass android -alias nuvioci -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Nuvio,O=Nuvio,C=BR"
-            KS="/tmp/ci-debug.keystore"
-            PASS="android"
-            ALIAS="nuvioci"
-          fi
-          "$ZIPALIGN" -f 4 dist-apk/raw/universal.apk dist-apk/Nuvio-Android-universal.apk
-          "$APKSIGNER" sign --ks "$KS" --ks-pass "pass:${PASS}" --ks-key-alias "$ALIAS" dist-apk/Nuvio-Android-universal.apk
-          "$ZIPALIGN" -f 4 dist-apk/raw/arm64.apk dist-apk/Nuvio-Android-arm64.apk
-          "$APKSIGNER" sign --ks "$KS" --ks-pass "pass:${PASS}" --ks-key-alias "$ALIAS" dist-apk/Nuvio-Android-arm64.apk
-          echo "Certificado do APK universal:"
-          "$APKSIGNER" verify --print-certs dist-apk/Nuvio-Android-universal.apk | grep -E "Signer #1 certificate (DN|SHA-256)" || true
+          : "${KEYSTORE_B64:?Configure ANDROID_KEYSTORE_BASE64 nos secrets do repositório}"
+          : "${KEYSTORE_PASS:?Configure ANDROID_KEYSTORE_PASS nos secrets do repositório}"
+          umask 077
+          KS=$(mktemp "$RUNNER_TEMP/nuvio-keystore.XXXXXX")
+          trap 'rm -f "$KS"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KS"
+          for arch in universal arm64; do
+            apk="dist-apk/Nuvio-Android-${arch}.apk"
+            "$ZIPALIGN" -f 4 "dist-apk/raw/${arch}.apk" "$apk"
+            "$APKSIGNER" sign --ks "$KS" --ks-pass env:KEYSTORE_PASS --ks-key-alias "${KEY_ALIAS:-nuvio}" "$apk"
+            "$APKSIGNER" verify --print-certs "$apk"
+          done
           rm -rf dist-apk/raw
 
       - name: Upload APK artifacts

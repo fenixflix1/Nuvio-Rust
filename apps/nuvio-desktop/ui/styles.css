@@ -510,6 +510,7 @@ html, body {
   font-family: inherit;
   flex-shrink: 0;
 }
+.phone-profile-label, .switcher-row.phone-settings { display: none; }
 .sidebar-profile-trigger { color: var(--text-primary); }
 .sidebar-item:hover, .sidebar-profile-trigger:hover { color: var(--text-primary); }
 .sidebar-item.active { color: var(--text-primary); }
@@ -5990,6 +5991,42 @@ body[data-poster-radius="pill"] .poster-img-wrap { border-radius: 22px; }
     opacity: 0;
     max-height: 0;
   }
+
+  .desktop-sidebar, .desktop-sidebar.nav-collapsed {
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    padding: 3px;
+    gap: 0;
+    background: rgba(41, 39, 38, .78);
+    border-color: rgba(255, 255, 255, .28);
+    box-shadow: inset 0 1px 4px rgba(255, 255, 255, .2), 0 4px 14px rgba(0, 0, 0, .25);
+  }
+  .sidebar-nav { display: contents; }
+  .sidebar-nav [data-tab="settings"], #sidebar-profile-name { display: none; }
+  .switcher-row.phone-settings { display: flex; }
+  .sidebar-profile-trigger { order: 1; }
+  .desktop-sidebar :is(.sidebar-item, .sidebar-profile-trigger) {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 52px;
+    padding: 3px 0;
+    gap: 0;
+    color: #aeb1b5;
+  }
+  .desktop-sidebar .sidebar-item.active {
+    background: rgba(202, 212, 221, .25);
+    color: #fff;
+  }
+  .sidebar-item.active .sidebar-icon-slot { background: transparent; color: inherit; }
+  .desktop-sidebar .nav-svg, #sidebar-avatar { width: 26px; height: 26px; }
+  #sidebar-avatar { border-radius: 50%; overflow: hidden; }
+  .desktop-sidebar .sidebar-label {
+    font-size: 12px;
+    max-height: none;
+    font-weight: 400;
+  }
+  .desktop-sidebar .active .sidebar-label { font-weight: 700; }
+  .desktop-sidebar.nav-compact:not(.nav-collapsed) .sidebar-label { opacity: 1 !important; }
 
   .padded-page {
     padding: calc(18px + env(safe-area-inset-top)) var(--page-inset) 24px;
