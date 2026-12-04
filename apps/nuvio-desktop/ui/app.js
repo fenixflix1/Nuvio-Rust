@@ -662,6 +662,11 @@ function navigateBackTab(fallbackTab = 'home') {
 }
 
 function handleBackNavigation() {
+  const episodeActions = document.getElementById('episode-actions');
+  if (episodeActions.open) {
+    episodeActions.close();
+    return;
+  }
   if (typeof openNuvioDropdownState !== 'undefined' && openNuvioDropdownState) {
     closeNuvioDropdown();
     return;
@@ -1701,6 +1706,12 @@ function showHoverPreviewForCard(cardEl, item) {
 
 const hoverPopupEl = document.getElementById('hover-preview-popup');
 hoverPopupEl.addEventListener('mouseleave', hideHoverPreview);
+
+document.getElementById('episode-actions').addEventListener('click', event => {
+  if (event.target !== event.currentTarget) return;
+  const rect = event.target.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) event.target.close();
+});
 
 function closeContextMenu() {
   document.getElementById('poster-context-overlay')?.classList.add('hidden');
@@ -3961,7 +3972,6 @@ function renderDetailsScreen(preview, meta) {
               return `<button class="season-pill ${s === defaultSeason ? 'active' : ''}" data-season="${s}">${seasonPoster ? `<img class="season-thumb ${hasExplicitPoster ? '' : 'season-thumb-fallback'}" src="${esc(seasonPoster)}" loading="lazy" decoding="async" alt="" />` : ''}<span class="season-pill-label">${s === 0 ? 'Especiais' : `Temporada ${s}`}</span></button>`;
             }).join('')}
           </div>
-          <button class="btn-ghost detail-season-watch-btn" id="btn-season-mark-watched" style="font-size:12px;">&#10003; Marcar temporada vista</button>
           <button class="season-view-toggle" id="btn-season-view-toggle" type="button" aria-label="Alternar visualização das temporadas">Pôsteres</button>
         </div>
         <div class="detail-ep-toolbar">
@@ -3969,7 +3979,6 @@ function renderDetailsScreen(preview, meta) {
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14"/></svg>
             <input type="search" id="detail-ep-search" placeholder="Pesquisar título, sinopse..." />
           </div>
-          <button type="button" class="btn-ghost detail-ep-style-btn" id="btn-detail-ep-style">${(typeof detailEpisodeStyle === 'function' ? detailEpisodeStyle() : 'horizontal') === 'list' ? 'Lista' : 'Cards'}</button>
           <button type="button" class="btn-ghost detail-ep-sort-btn" id="btn-detail-ep-sort">Ordenar</button>
         </div>
         <div class="detail-ep-meta-bar" id="detail-ep-meta-bar">
@@ -4277,7 +4286,7 @@ function renderDetailsScreen(preview, meta) {
     trailerSelect?.addEventListener('change', (e) => renderTrailersForCategory(e.target.value));
   }
 
-  if (seasons.length > 0) {
+  if (seasons.length > 0 && document.getElementById('detail-episodes-grid')) {
     const requestedSeasons = new Set();
     let currentSeason = seasons.find((s) => s > 0) ?? seasons[0];
     let epSearchQuery = '';
@@ -4355,8 +4364,7 @@ function renderDetailsScreen(preview, meta) {
       grid.querySelectorAll('[data-ep-idx]').forEach((card) => {
         const ep = eps[Number(card.dataset.epIdx)];
         const epNum = ep.episode ?? ep.number ?? 1;
-        card.addEventListener('click', () => {
-          if (grid.dataset.suppressClick) return;
+        const play = () => {
           openStreamsScreen({
             mediaType: preview.type,
             videoId: ep.id || preview.id,
@@ -4370,11 +4378,71 @@ function renderDetailsScreen(preview, meta) {
             videos,
             resumePositionSecs: 0,
           });
+        };
+        const dialog = document.getElementById('episode-actions');
+        let holdTimer;
+        let held = false;
+        let origin;
+        const stopHold = () => clearTimeout(holdTimer);
+        const openActions = () => {
+          stopHold();
+          if (!card.isConnected || dialog.open) return;
+          held = true;
+          const numberOf = v => v.episode ?? v.number ?? 1;
+          const seasonOf = v => v.season ?? 1;
+          const watched = v => watchedSet.has(epWatchKey(preview.id, seasonOf(v), numberOf(v)));
+          const previous = videos.filter(v => seasonOf(v) < seasonNum ||
+            (seasonOf(v) === seasonNum && numberOf(v) < epNum));
+          const seasonLabel = seasonNum === 0 ? 'Especiais' : `Temporada ${seasonNum}`;
+          dialog.querySelector('h3').textContent = ep.title || ep.name || `Episódio ${epNum}`;
+          dialog.querySelector('p').textContent = `T${seasonNum} E${epNum} • ${seasonLabel}`;
+          const list = dialog.querySelector('.episode-action-list');
+          list.replaceChildren();
+          const action = (icon, label, run) => {
+            const button = document.createElement('button');
+            const symbol = document.createElement('span');
+            symbol.setAttribute('aria-hidden', 'true');
+            symbol.textContent = icon;
+            button.append(symbol, label);
+            button.onclick = async () => {
+              dialog.close();
+              try { await run(); } catch (error) { showToast(String(error)); }
+            };
+            list.append(button);
+          };
+          const watchAction = (icon, subject, group, plural) => {
+            if (!group.length) return;
+            const target = !group.every(watched);
+            const state = (target ? '' : 'não ') + plural;
+            action(icon, `Marcar ${subject}como ${state}`, async () => {
+              for (const v of group) {
+                if (watched(v) === target) continue;
+                const result = await toggleItemWatched(preview.id, preview.type, title, seasonOf(v), numberOf(v));
+                if (result !== target) break;
+              }
+              if (grid.isConnected) renderSeasonEpisodes(currentSeason);
+            });
+          };
+          watchAction('✓', '', [ep], 'assistido');
+          watchAction('✓✓', 'anteriores ', previous, 'assistidos');
+          watchAction('☷', seasonLabel + ' ', allSeasonEps, seasonNum === 0 ? 'assistidos' : 'assistida');
+          action('▶', 'Reproduzir manualmente', play);
+          dialog.showModal();
+        };
+        card.addEventListener('pointerdown', e => {
+          held = false;
+          stopHold();
+          origin = { x: e.clientX, y: e.clientY };
+          if (e.button === 0) holdTimer = setTimeout(openActions, 500);
         });
-        card.addEventListener('contextmenu', async (e) => {
-          e.preventDefault();
-          await toggleItemWatched(preview.id, preview.type, title, seasonNum, epNum);
-          renderSeasonEpisodes(seasonNum);
+        card.addEventListener('pointermove', e => {
+          if (origin && Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 8) stopHold();
+        });
+        for (const event of ['pointerup', 'pointercancel', 'pointerleave']) card.addEventListener(event, stopHold);
+        card.addEventListener('contextmenu', e => { e.preventDefault(); openActions(); });
+        card.addEventListener('click', e => {
+          if (!dialog.open && !(held && e.detail) && !grid.dataset.suppressClick) play();
+          held = false;
         });
       });
     };
@@ -4395,51 +4463,6 @@ function renderDetailsScreen(preview, meta) {
         renderSeasonEpisodes(Number(pill.dataset.season));
       });
     });
-
-    document.getElementById('btn-season-mark-watched').onclick = async () => {
-      const eps = videos.filter((v) => (v.season ?? 1) === currentSeason);
-      const progressSource = activeProgressSource();
-      if (progressSource === 'mdblist') {
-        const unwatched = eps.filter((ep) => !watchedSet.has(epWatchKey(preview.id, currentSeason, ep.episode ?? ep.number ?? 1)));
-        if (!unwatched.length) return;
-        try {
-          for (const ep of unwatched) {
-            await invoke('mdblist_watched_mutate', {
-              remove: false,
-              mediaType: 'series',
-              id: preview.id,
-              season: currentSeason,
-              episode: ep.episode ?? ep.number ?? 1,
-            });
-          }
-          await refreshMdblistProgress(true);
-          await refreshWatchedKeys();
-          renderSeasonEpisodes(currentSeason);
-        } catch (e) { showToast(String(e)); }
-        return;
-      }
-      if (progressSource === 'simkl') {
-        const episodes = eps.map(ep => ({number:ep.episode ?? ep.number ?? 1}))
-          .filter(ep => !watchedSet.has(epWatchKey(preview.id,currentSeason,ep.number)));
-        if (!episodes.length) return;
-        try {
-          await simklMutate('history_add', preview.id,preview.type, {
-            seasons:[{number:currentSeason, episodes}],
-            ...(simklFindEntry(preview.id)?.bucket === 'anime' ? {use_tvdb_anime_seasons:true} : {}),
-          });
-          await refreshWatchedKeys();
-          renderSeasonEpisodes(currentSeason);
-        } catch(e) {showToast(String(e));}
-        return;
-      }
-      for (const ep of eps) {
-        const epNum = ep.episode ?? ep.number ?? 1;
-        if (!watchedSet.has(epWatchKey(preview.id, currentSeason, epNum))) {
-          await toggleItemWatched(preview.id, preview.type, title, currentSeason, epNum);
-        }
-      }
-      renderSeasonEpisodes(currentSeason);
-    };
 
     renderSeasonEpisodes(currentSeason);
   }

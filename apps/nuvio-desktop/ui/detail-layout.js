@@ -69,8 +69,6 @@ function syncDetailEpisodeStyleButtons() {
     btn.classList.toggle('active', btn.dataset.episodeStyle === (isList ? 'list' : 'horizontal'));
     btn.setAttribute('aria-pressed', btn.classList.contains('active') ? 'true' : 'false');
   });
-  const quick = document.getElementById('btn-detail-ep-style');
-  if (quick) quick.textContent = isList ? 'Lista' : 'Cards';
   document.querySelectorAll('.episodes-grid').forEach(applyDetailEpisodeStyleToGrid);
 }
 
@@ -157,17 +155,4 @@ document.getElementById('btn-detail-sections-reset')?.addEventListener('click', 
     const status = document.getElementById('detail-sections-status');
     if (status) status.textContent = 'Padrão restaurado.';
   });
-});
-
-// Alternância rápida dentro da própria tela de detalhes (como o toggle de
-// temporadas): alterna Lista/Cards e já persiste a preferência.
-document.addEventListener('click', (event) => {
-  const btn = event.target.closest?.('#btn-detail-ep-style');
-  if (!btn) return;
-  const next = detailEpisodeStyle() === 'list' ? 'horizontal' : 'list';
-  // Aplica na hora (a classe fica no container, que não é recriado ao trocar de temporada).
-  appSettings = { ...(appSettings || {}), episode_card_style: next };
-  applyDetailEpisodeStyleToGrid(document.getElementById('detail-episodes-grid'));
-  btn.textContent = next === 'list' ? 'Lista' : 'Cards';
-  saveDetailLayoutPatch({ episode_card_style: next }).then(syncDetailEpisodeStyleButtons);
 });

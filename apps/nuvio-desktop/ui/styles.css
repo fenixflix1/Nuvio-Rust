@@ -8235,3 +8235,92 @@ body.mini-player-active #view-player.mini-player .webview-player-controls-frame 
   }
   .streams-resume-banner { background: rgba(0, 0, 0, .58); }
 }
+
+.episode-style-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+.episode-style-options button {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 14px;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.episode-style-options button.active { background: #303030; }
+.episode-style-options button.active::after {
+  content: '✓';
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  border-radius: 50%;
+  background: white;
+  color: #222;
+  width: 18px;
+  text-align: center;
+}
+.episode-style-options i {
+  display: block;
+  margin: 15px 4px 8px;
+  aspect-ratio: 1.65;
+  border-radius: 8px;
+  background: linear-gradient(#343434 70%, #161616 70%);
+}
+.episode-style-options [data-episode-style="list"] i {
+  background: linear-gradient(#777 0 0) 88% 35% / 43% 8% no-repeat,
+    linear-gradient(#555 0 0) 74% 55% / 30% 6% no-repeat,
+    linear-gradient(90deg, #49464e 35%, #222 35%);
+}
+.episode-style-options small { color: var(--text-muted); }
+#episode-actions {
+  box-sizing: border-box;
+  width: min(460px, calc(100% - 16px));
+  max-height: 85dvh;
+  margin: auto auto max(8px, env(safe-area-inset-bottom));
+  padding: 12px 16px 16px;
+  border: 1px solid #434343;
+  border-radius: 24px;
+  background: #1b1b1b;
+  color: #f6f6f6;
+}
+#episode-actions::backdrop { background: rgb(0 0 0 / 65%); }
+#episode-actions::before {
+  content: '';
+  display: block;
+  margin: 0 auto 16px;
+  width: 36px;
+  height: 4px;
+  border-radius: 4px;
+  background: #555;
+}
+#episode-actions h3 { margin: 0; }
+#episode-actions p { margin: 4px 0 10px; color: #aaadb2; }
+.episode-action-list { border-top: 1px solid #333; }
+.episode-action-list button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.episode-action-list span {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: #393939;
+}

@@ -557,7 +557,6 @@
                 <div class="nv-group">
                   <div class="nv-group-label">Detalhes &amp; streams</div>
                   <div class="nv-sheet">
-                    <label class="nv-row"><span class="nv-copy"><span class="nv-title">Desfocar miniaturas de episódios não assistidos</span></span><span class="nuvio-switch"><input type="checkbox" id="set-blur-episodes" /><span class="nuvio-switch-track"></span></span></label>
                     <label class="nv-row"><span class="nv-copy"><span class="nv-title">Mostrar ícone do addon nos cards de stream</span></span><span class="nuvio-switch"><input type="checkbox" id="set-show-addon-logo" /><span class="nuvio-switch-track"></span></span></label>
                     <label class="nv-row"><span class="nv-copy"><span class="nv-title">Mostrar badges de qualidade/tamanho nos streams</span></span><span class="nuvio-switch"><input type="checkbox" id="set-show-size-badge" /><span class="nuvio-switch-track"></span></span></label>
                     <label class="nv-row">
@@ -582,14 +581,15 @@
                   <div class="nv-sheet">
                     <div class="nv-row nv-row-stack">
                       <span class="nv-copy">
-                        <span class="nv-title">Estilo dos episódios</span>
-                        <span class="nv-desc">Cartões horizontais com miniatura ou lista compacta — igual ao NuvioMobile.</span>
+                        <span class="nv-title">Cards de episódio</span>
+                        <span class="nv-desc">Escolha como os episódios aparecem na tela de detalhes.</span>
                       </span>
-                      <div class="nv-segment" role="group" aria-label="Estilo dos episódios">
-                        <button type="button" data-episode-style="horizontal">Horizontal</button>
-                        <button type="button" data-episode-style="list">Lista</button>
+                      <div class="episode-style-options" role="group" aria-label="Cards de episódio">
+                        <button type="button" data-episode-style="horizontal"><i aria-hidden="true"></i><strong>Horizontal</strong><small>Cards horizontais com arte de fundo</small></button>
+                        <button type="button" data-episode-style="list"><i aria-hidden="true"></i><strong>Lista</strong><small>Cards empilhados com foco em detalhes</small></button>
                       </div>
                     </div>
+                    <label class="nv-row"><span class="nv-copy"><span class="nv-title">Desfocar miniaturas de episódios não assistidos</span></span><span class="nuvio-switch"><input type="checkbox" id="set-blur-episodes" /><span class="nuvio-switch-track"></span></span></label>
                     <div class="nv-row nv-row-stack">
                       <span class="nv-copy">
                         <span class="nv-title">Seções da tela de detalhes</span>
@@ -1644,6 +1644,12 @@
 
   <!-- 5. GLOBAL OVERLAYS (HOVER PREVIEW, CONTEXT ZOOM MENU, MODALS, TOAST) -->
   <div id="hover-preview-popup" class="hover-preview-popup hidden"></div>
+
+  <dialog id="episode-actions" aria-labelledby="episode-actions-title">
+    <h3 id="episode-actions-title"></h3>
+    <p></p>
+    <div class="episode-action-list"></div>
+  </dialog>
 
   <div id="poster-context-overlay" class="context-zoom-backdrop hidden">
     <div class="context-zoom-card" id="poster-context-card"></div>
