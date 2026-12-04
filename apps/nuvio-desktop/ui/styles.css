@@ -510,7 +510,7 @@ html, body {
   font-family: inherit;
   flex-shrink: 0;
 }
-.phone-profile-label, .switcher-row.phone-settings { display: none; }
+.phone-profile-label { display: none; }
 .sidebar-profile-trigger { color: var(--text-primary); }
 .sidebar-item:hover, .sidebar-profile-trigger:hover { color: var(--text-primary); }
 .sidebar-item.active { color: var(--text-primary); }
@@ -5993,35 +5993,37 @@ body[data-poster-radius="pill"] .poster-img-wrap { border-radius: 22px; }
   }
 
   .desktop-sidebar, .desktop-sidebar.nav-collapsed {
-    left: max(8px, env(safe-area-inset-left));
-    right: max(8px, env(safe-area-inset-right));
+    left: max(6.5%, env(safe-area-inset-left));
+    right: max(6.5%, env(safe-area-inset-right));
+    bottom: calc(13px + env(safe-area-inset-bottom));
     padding: 3px;
     gap: 0;
-    background: rgba(41, 39, 38, .78);
+    background: rgba(18, 16, 17, .85);
     border-color: rgba(255, 255, 255, .28);
-    box-shadow: inset 0 1px 4px rgba(255, 255, 255, .2), 0 4px 14px rgba(0, 0, 0, .25);
+    box-shadow: inset 0 2px 5px rgba(161, 82, 57, .32), 0 4px 14px rgba(0, 0, 0, .25);
   }
   .sidebar-nav { display: contents; }
   .sidebar-nav [data-tab="settings"], #sidebar-profile-name { display: none; }
-  .switcher-row.phone-settings { display: flex; }
+  html { -webkit-tap-highlight-color: transparent; }
+  button:focus:not(:focus-visible) { outline: none; }
   .sidebar-profile-trigger { order: 1; }
   .desktop-sidebar :is(.sidebar-item, .sidebar-profile-trigger) {
     flex: 1 1 0;
     min-width: 0;
-    min-height: 52px;
+    min-height: 56px;
     padding: 3px 0;
     gap: 0;
     color: #aeb1b5;
   }
-  .desktop-sidebar .sidebar-item.active {
-    background: rgba(202, 212, 221, .25);
+  .desktop-sidebar :is(.sidebar-item, .sidebar-profile-trigger).active {
+    background: rgba(190, 190, 190, .20);
     color: #fff;
   }
   .sidebar-item.active .sidebar-icon-slot { background: transparent; color: inherit; }
   .desktop-sidebar .nav-svg, #sidebar-avatar { width: 26px; height: 26px; }
   #sidebar-avatar { border-radius: 50%; overflow: hidden; }
   .desktop-sidebar .sidebar-label {
-    font-size: 12px;
+    font-size: 13px;
     max-height: none;
     font-weight: 400;
   }
@@ -6664,6 +6666,10 @@ body[data-poster-radius="pill"] .poster-img-wrap { border-radius: 22px; }
     flex: 0 0 30px;
     height: 30px;
     color: var(--text-secondary);
+  }
+  .settings-cat-group .settings-cat-btn .settings-cat-icon {
+    border-radius: 10px;
+    background: rgba(255, 255, 255, .09);
   }
   .settings-cat-group .settings-cat-icon svg { width: 20px; height: 20px; }
   .settings-cat-copy {

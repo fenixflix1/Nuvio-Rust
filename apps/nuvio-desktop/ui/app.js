@@ -602,6 +602,7 @@ function setTab(tab, opts = {}) {
   document.querySelectorAll('.sidebar-item, .topnav-item').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === tab);
   });
+  document.getElementById('btn-sidebar-profile').classList.toggle('active', tab === 'settings');
   document.querySelectorAll('.tab-panel').forEach((p) => {
     p.classList.toggle('active', p.id === `tab-${tab}`);
   });
@@ -1190,15 +1191,6 @@ function updateProfileUi() {
       `;
     }).join('')
     : '<div class="switcher-title">Nenhum perfil encontrado</div>';
-  const settings = document.createElement('button');
-  settings.type = 'button';
-  settings.className = 'switcher-row phone-settings';
-  settings.textContent = 'Ajustes';
-  settings.addEventListener('click', () => {
-    setProfileSwitcherOpen(false);
-    setTab('settings');
-  });
-  stack.append(settings);
   stack.querySelectorAll('[data-switch-idx]').forEach((btn) => {
     btn.addEventListener('click', () => {
       stack.classList.add('hidden');
@@ -1245,8 +1237,19 @@ function setProfileSwitcherOpen(open, anchor) {
   else stack.classList.add('hidden');
 }
 
+const mobileNavigation = window.matchMedia('(max-width: 720px), (hover: none) and (pointer: coarse)');
+function syncProfileButtonTitle() {
+  document.getElementById('btn-sidebar-profile').title = mobileNavigation.matches ? 'Configurações' : 'Alternar perfil';
+}
+mobileNavigation.addEventListener('change', syncProfileButtonTitle);
+syncProfileButtonTitle();
+
 document.getElementById('btn-sidebar-profile').addEventListener('click', (event) => {
   event.stopPropagation();
+  if (mobileNavigation.matches) {
+    setTab('settings');
+    return;
+  }
   const stack = document.getElementById('profile-switcher-stack');
   setProfileSwitcherOpen(stack.classList.contains('hidden'), event.currentTarget);
 });
@@ -10298,12 +10301,17 @@ function updateAccountSettingsUi() {
   document.getElementById('set-account-profile').textContent = active?.name || 'Local';
 }
 
-document.getElementById('btn-switch-profile-screen').addEventListener('click', () => {
+function openSettingsProfilePicker() {
   if (authState?.profiles?.length) {
     renderProfilePicker(authState.profiles);
     showView('view-profiles');
+  } else {
+    showToast('Nenhum perfil disponível para alternar.');
   }
-});
+}
+for (const id of ['btn-switch-profile-screen', 'btn-settings-switch-profile']) {
+  document.getElementById(id).addEventListener('click', openSettingsProfilePicker);
+}
 
 document.getElementById('btn-sign-out').addEventListener('click', async () => {
   ++simklGeneration;
