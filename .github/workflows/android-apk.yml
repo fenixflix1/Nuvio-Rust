@@ -13,6 +13,7 @@ on:
 
 jobs:
   build-android-apk:
+    environment: ANDROID_KEYSTORE_BASE64
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -285,8 +286,8 @@ jobs:
         run: |
           ZIPALIGN="${ANDROID_HOME}/build-tools/34.0.0/zipalign"
           APKSIGNER="${ANDROID_HOME}/build-tools/34.0.0/apksigner"
-          : "${KEYSTORE_B64:?Configure ANDROID_KEYSTORE_BASE64 nos secrets do repositório}"
-          : "${KEYSTORE_PASS:?Configure ANDROID_KEYSTORE_PASS nos secrets do repositório}"
+          : "${KEYSTORE_B64:?Configure ANDROID_KEYSTORE_BASE64 nos secrets do ambiente ANDROID_KEYSTORE_BASE64 ou do repositório}"
+          : "${KEYSTORE_PASS:?Configure ANDROID_KEYSTORE_PASS nos secrets do ambiente ANDROID_KEYSTORE_BASE64 ou do repositório}"
           umask 077
           KS=$(mktemp "$RUNNER_TEMP/nuvio-keystore.XXXXXX")
           trap 'rm -f "$KS"' EXIT
