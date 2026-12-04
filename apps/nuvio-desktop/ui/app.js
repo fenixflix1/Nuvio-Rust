@@ -153,51 +153,6 @@ function releaseElementImages(el) {
   el.innerHTML = '';
 }
 
-// Libera memória de imagens de pôster fora da viewport (WebKit mantém bitmaps decodificados).
-let posterImageObserver = null;
-function observePosterImage(img) {
-  if (!img || img.dataset.posterObserved === '1') return;
-  img.dataset.posterObserved = '1';
-  const obs = ensurePosterImageObserver();
-  if (obs) obs.observe(img);
-  else if (img.dataset.src && !img.getAttribute('src')) img.src = img.dataset.src;
-}
-function ensurePosterImageObserver() {
-  if (posterImageObserver) return posterImageObserver;
-  if (typeof IntersectionObserver !== 'function') return null;
-  posterImageObserver = new IntersectionObserver((entries) => {
-    entries.forEach((entry) => {
-      const img = entry.target;
-      const src = img.dataset.src;
-      if (!src) return;
-      if (entry.isIntersecting) {
-        if (img.getAttribute('src') !== src) img.src = src;
-      } else if (img.getAttribute('src')) {
-        img.removeAttribute('src');
-      }
-    });
-  }, { root: null, rootMargin: '320px 0px', threshold: 0.01 });
-  return posterImageObserver;
-}
-function scanPosterImages(root) {
-  if (!root) return;
-  const imgs = root.querySelectorAll ? root.querySelectorAll('img.poster-img[data-src]') : [];
-  imgs.forEach(observePosterImage);
-}
-if (typeof MutationObserver === 'function' && document.body) {
-  const posterMutationObserver = new MutationObserver((mutations) => {
-    mutations.forEach((mutation) => {
-      mutation.addedNodes.forEach((node) => {
-        if (node.nodeType !== 1) return;
-        if (node.matches && node.matches('img.poster-img[data-src]')) observePosterImage(node);
-        if (node.querySelectorAll) scanPosterImages(node);
-      });
-    });
-  });
-  posterMutationObserver.observe(document.body, { childList: true, subtree: true });
-  scanPosterImages(document);
-}
-
 function showToast(message) {
   if (!message) return;
   const host = document.getElementById('toast-host');
@@ -2459,7 +2414,7 @@ function renderPosterCard(item) {
   return `
     <button class="poster-card" data-meta-id="${esc(item.id)}" data-meta-type="${esc(item.type)}" data-meta-name="${esc(item.name)}" data-meta-poster="${esc(item.poster || '')}" data-meta-banner="${esc(item.banner || '')}" data-meta-logo="${esc(item.logo || '')}" data-meta-desc="${esc(item.description || '')}" data-meta-release="${esc(item.release_info || '')}" data-meta-imdb="${esc(item.imdb_rating || '')}">
       <div class="poster-img-wrap">
-        ${item.poster ? `<img class="poster-img" data-src="${esc(posterSrc)}" alt="${esc(item.name)}" loading="lazy" decoding="async" draggable="false" />` : ''}
+        ${item.poster ? `<img class="poster-img" src="${esc(posterSrc)}" alt="${esc(item.name)}" loading="lazy" decoding="async" draggable="false" />` : ''}
         ${watched ? '<span class="watched-badge" title="Assistido">&#10003;</span>' : ''}
       </div>
       <div class="poster-name">${esc(item.name)}</div>

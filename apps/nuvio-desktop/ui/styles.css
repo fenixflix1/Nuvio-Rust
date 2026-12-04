@@ -975,13 +975,17 @@ html, body {
 
 #home-catalogs-container .shelf-row { gap: 10px; }
 body:not([data-poster-size="compact"]):not([data-poster-size="large"]) #home-catalogs-container .poster-card {
-  width: 176px;
-  contain-intrinsic-size: 176px 264px;
+  width: 134px;
+  contain-intrinsic-size: auto 134px auto 224px;
+}
+body[data-poster-size="compact"] #home-catalogs-container .poster-card {
+  width: 112px;
+  contain-intrinsic-size: auto 112px auto 191px;
 }
 #home-cw-container .shelf-row { gap: 16px; }
 #home-cw-container .cw-card:not(.cw-poster) {
-  width: min(346px, 88vw);
-  contain-intrinsic-size: auto 346px auto 195px;
+  width: min(264px, 88vw);
+  contain-intrinsic-size: auto 264px auto 149px;
 }
 #home-cw-container .cw-card.cw-wide { width: min(400px, 92vw); }
 
