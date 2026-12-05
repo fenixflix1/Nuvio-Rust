@@ -8354,3 +8354,117 @@ body.mini-player-active #view-player.mini-player .webview-player-controls-frame 
   border-radius: 12px;
   background: #393939;
 }
+
+/* Seletor de temporadas na página de detalhes do desktop. */
+.desktop-seasons .season-view-toggle { display: none; }
+
+.desktop-seasons .season-pills {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  gap: clamp(8px, 1.3vw, 24px);
+  padding: 4px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  user-select: none;
+}
+.desktop-seasons .season-pills::-webkit-scrollbar { display: none; }
+
+.desktop-seasons .season-pills .season-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: auto;
+  min-height: clamp(44px, 3.3vw, 62px);
+  padding: 0 clamp(16px, 1.3vw, 24px);
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  color: #a0a4aa;
+}
+.desktop-seasons .season-pills .season-pill-label {
+  font-size: clamp(16px, 1.12vw, 21px);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.desktop-seasons .season-pills .season-pill.active {
+  background: rgba(39, 38, 37, .84);
+  color: #fff;
+}
+.desktop-seasons .season-pill.active .season-pill-label { font-weight: 700; }
+.desktop-seasons .season-pill:hover { color: #fff; }
+.desktop-seasons .season-pill:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+
+.desktop-episodes:not(.is-list) {
+  flex-direction: row;
+  overflow-x: auto;
+}
+.desktop-episodes:not(.is-list) .episode-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: min(495px, 90%);
+  aspect-ratio: 495 / 302;
+  min-height: 230px;
+  border-radius: 14px;
+  background: #171614;
+}
+.desktop-episodes:not(.is-list) .episode-thumb-wrap {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}
+.desktop-episodes:not(.is-list) .episode-thumb-wrap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, #0003 0%, #0006 36%, #000e 100%);
+}
+.desktop-episodes:not(.is-list) .episode-card-body {
+  position: relative;
+  display: grid;
+  flex: none;
+  gap: 6px;
+  width: 100%;
+  padding: clamp(12px, 1.2vw, 18px);
+  color: #fff;
+}
+.desktop-episodes:not(.is-list) .episode-ep-tag {
+  position: static;
+  justify-self: start;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.desktop-episodes:not(.is-list) .episode-card-title {
+  font-size: clamp(19px, 1.4vw, 23px);
+  font-weight: 700;
+  line-height: 1.2;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.desktop-episodes:not(.is-list) .episode-card-desc {
+  color: #e1dfde;
+  font-size: clamp(15px, 1.12vw, 19px);
+  line-height: 1.36;
+  -webkit-line-clamp: 3;
+}
+.episode-overlay-meta, .episode-overlay-rating {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #d1cecb;
+  font-size: 15px;
+  font-weight: 600;
+}
+.episode-overlay-rating { color: #f5c518; gap: 4px; }
+.episode-overlay-rating img { height: 16px; width: auto; }
+.episode-overlay-date { margin-left: auto; }

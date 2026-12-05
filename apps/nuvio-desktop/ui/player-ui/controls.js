@@ -4618,7 +4618,7 @@ document.addEventListener("keyup", event => {
     clearSpaceHoldTimerAndStopSpeedBoost();
     return;
   }
-  if (event.code === "Space") {
+  if (event.code === "Space" && state.isAndroidPlayer) {
     if (clearSpaceHoldTimerAndStopSpeedBoost()) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (activeModal || isTextEntryTarget(event.target)) return;
@@ -4951,6 +4951,11 @@ document.addEventListener("keydown", event => {
     return;
   }
 
+  if (!state.isAndroidPlayer && (event.code === "Space" || event.key === " ")) {
+    event.preventDefault();
+    if (!event.repeat) requestPlaybackState("setPlaybackStateQuiet", false);
+    return;
+  }
   if (canSpeedBoostStart() && event.code === "Space") {
     event.preventDefault();
     if (event.repeat) {

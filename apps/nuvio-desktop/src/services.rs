@@ -842,6 +842,7 @@ pub async fn tmdb_season_episodes(
         .map_err(|_| "Temporada indisponível no TMDB")?;
     Ok(data["episodes"].as_array().into_iter().flatten().filter_map(|ep| Some(json!({
         "episode":ep["episode_number"].as_u64()?,"season":season,"title":ep["name"],"overview":ep["overview"],
+        "runtime":ep["runtime"],"vote_average":ep["vote_average"],
         "released":ep["air_date"],"thumbnail":image(&ep["still_path"],"w500")
     }))).collect())
 }

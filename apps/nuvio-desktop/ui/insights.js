@@ -509,8 +509,8 @@ function renderInsightsDashboard() {
         <div class="insights-profile-id">
           <div class="insights-avatar" style="background:${esc(profColor)}">
             <span>${esc(profName.charAt(0).toUpperCase())}</span>
-            ${m.activeProfile?.avatar_url
-              ? `<img src="${esc(m.activeProfile.avatar_url)}" alt="" onerror="this.remove()" />`
+            ${profileAvatarUrl(m.activeProfile)
+              ? `<img referrerpolicy="no-referrer" src="${esc(profileAvatarUrl(m.activeProfile))}" alt="" onerror="this.remove()" />`
               : ''}
           </div>
           <div>

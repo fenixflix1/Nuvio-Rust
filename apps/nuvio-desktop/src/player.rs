@@ -1758,6 +1758,7 @@ fn create_and_init_mpv(
             return Err("mpv_create returned null".into());
         }
         let _ = mpv_set_opt(api, handle, "wid", wid);
+        let _ = mpv_set_opt(api, handle, "stop-screensaver", "yes");
         let _ = mpv_set_opt(api, handle, "osc", "no");
         let _ = mpv_set_opt(api, handle, "osd-level", "0");
         let _ = mpv_set_opt(api, handle, "input-default-bindings", "no");

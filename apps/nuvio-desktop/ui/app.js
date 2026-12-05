@@ -589,8 +589,22 @@ function setTab(tab, opts = {}) {
   if (tab === 'insights' && typeof loadProfileInsights === 'function') loadProfileInsights();
 }
 
+function returnToSeries(ctx) {
+  const fromStreams = activeTabName() === 'streams';
+  const last = navHistory.at(-1);
+  if (fromStreams && last?.tab === 'details' && last.meta?.id === ctx.contentId) navHistory.pop();
+  if (activeMetaContext?.id === ctx.contentId) {
+    setTab('details', { fromBack: fromStreams });
+  } else {
+    return openDetailsPage({ id: ctx.contentId, type: 'series', name: ctx.title, poster: ctx.poster }, { fromBack: fromStreams });
+  }
+}
+
 function navigateBackTab(fallbackTab = 'home') {
   const cur = activeTabName();
+  if (cur === 'streams' && !isAndroidWebView() && activeStreamCtx?.mediaType === 'series' && activeStreamCtx.contentId) {
+    return returnToSeries(activeStreamCtx);
+  }
   while (navHistory.length) {
     const entry = navHistory.pop();
     if (!entry) continue;
@@ -710,6 +724,14 @@ window.addEventListener('mouseup', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if (playerActive && (e.code === 'Space' || e.key === ' ') && !isAndroidWebView()
+      && !e.ctrlKey && !e.altKey && !e.metaKey && !playerSettingsOpen
+      && !activePlayerCtx?.iframeModalOpen
+      && !e.target.closest?.('input:not([type="range"]), textarea, select, [contenteditable="true"]')) {
+    e.preventDefault();
+    if (!e.repeat) document.getElementById('btn-player-playpause').click();
+    return;
+  }
   if (e.key === 'Escape') {
     handleBackNavigation();
   }
@@ -945,12 +967,18 @@ async function switchToProfile(idx, fromPicker) {
   }
 }
 
+function profileAvatarUrl(profile) {
+  return [profile?.avatar_url, profile?.avatarUrl, profile?.avatar_id]
+    .map(value => typeof value === 'string' ? value.trim() : '')
+    .find(value => /^(https?:\/\/|data:image\/)/i.test(value)) || profile?.avatar_url || '';
+}
+
 function renderProfilePicker(profiles) {
   const grid = document.getElementById('profiles-grid');
   grid.innerHTML = profiles.map((p) => `
     <button class="profile-card" data-profile-index="${p.profile_index}">
       <div class="profile-avatar-lg" style="background:${esc(p.avatar_color_hex || '#1E88E5')}">
-        ${p.avatar_url ? `<img src="${esc(p.avatar_url)}" alt="" onerror="this.remove()" />` : esc((p.name || 'P').charAt(0).toUpperCase())}
+        ${profileAvatarUrl(p) ? `<img referrerpolicy="no-referrer" src="${esc(profileAvatarUrl(p))}" alt="" onerror="this.remove()" />` : esc((p.name || 'P').charAt(0).toUpperCase())}
       </div>
       <span>${esc(p.name || `Perfil ${p.profile_index}`)}</span>
     </button>
@@ -1114,8 +1142,8 @@ function updateProfileUi() {
   const active = profiles.find((p) => p.profile_index === authState?.active_profile_index) || profiles[0];
   const name = active?.name || 'Local';
   const color = active?.avatar_color_hex || 'var(--accent)';
-  const avatarInner = active?.avatar_url
-    ? `<img src="${esc(active.avatar_url)}" alt="" onerror="this.remove()" />`
+  const avatarInner = profileAvatarUrl(active)
+    ? `<img referrerpolicy="no-referrer" src="${esc(profileAvatarUrl(active))}" alt="" onerror="this.remove()" />`
     : esc(name.charAt(0).toUpperCase());
 
   const sbAvatar = document.getElementById('sidebar-avatar');
@@ -1134,8 +1162,8 @@ function updateProfileUi() {
     ? '<div class="switcher-title">Trocar perfil</div>' + profiles.map((p) => {
       const isActive = p.profile_index === activeIdx;
       const label = p.name || `Perfil ${p.profile_index}`;
-      const avatar = p.avatar_url
-        ? `<img src="${esc(p.avatar_url)}" alt="" onerror="this.remove()" />`
+      const avatar = profileAvatarUrl(p)
+        ? `<img referrerpolicy="no-referrer" src="${esc(profileAvatarUrl(p))}" alt="" onerror="this.remove()" />`
         : esc(label.charAt(0).toUpperCase());
       return `
         <button class="switcher-row${isActive ? ' active' : ''}" data-switch-idx="${p.profile_index}" type="button">
@@ -3919,15 +3947,17 @@ function renderDetailsScreen(preview, meta) {
   }
   if (seasons.length > 0) {
     const defaultSeason = seasons.find((s) => s > 0) ?? seasons[0];
+    const desktopSeasons = !isAndroidWebView() && !window.webOS;
+    const displayedSeasons = desktopSeasons ? [...seasons.filter(s => s !== 0), ...seasons.filter(s => s === 0)] : seasons;
     detailBlocks.episodes = `
       <div class="detail-episodes-shell">
-        <div class="detail-seasons-header">
+        <div class="detail-seasons-header ${desktopSeasons ? 'desktop-seasons' : ''}">
           <h3 class="detail-section-title detail-seasons-heading">Temporadas</h3>
           <div class="season-pills" id="detail-season-pills" style="margin-bottom:0;">
-            ${seasons.map((s) => {
-              const seasonPoster = optimizePosterUrl(seasonInfo.get(s)?.poster || m.poster || preview.poster || bg, 185);
+            ${displayedSeasons.map((s) => {
+              const seasonPoster = !desktopSeasons && optimizePosterUrl(seasonInfo.get(s)?.poster || m.poster || preview.poster || bg, 185);
               const hasExplicitPoster = Boolean(seasonInfo.get(s)?.poster);
-              return `<button class="season-pill ${s === defaultSeason ? 'active' : ''}" data-season="${s}">${seasonPoster ? `<img class="season-thumb ${hasExplicitPoster ? '' : 'season-thumb-fallback'}" src="${esc(seasonPoster)}" loading="lazy" decoding="async" alt="" />` : ''}<span class="season-pill-label">${s === 0 ? 'Especiais' : `Temporada ${s}`}</span></button>`;
+              return `<button class="season-pill ${s === defaultSeason ? 'active' : ''}" aria-pressed="${s === defaultSeason}" data-season="${s}">${seasonPoster ? `<img class="season-thumb ${hasExplicitPoster ? '' : 'season-thumb-fallback'}" src="${esc(seasonPoster)}" loading="lazy" decoding="async" alt="" />` : ''}<span class="season-pill-label">${s === 0 ? 'Especiais' : `Temporada ${s}`}</span></button>`;
             }).join('')}
           </div>
           <button class="season-view-toggle" id="btn-season-view-toggle" type="button" aria-label="Alternar visualização das temporadas">Pôsteres</button>
@@ -3943,7 +3973,7 @@ function renderDetailsScreen(preview, meta) {
           <span id="detail-ep-count"></span>
           <span id="detail-ep-order-label">Episódio: do primeiro ao último</span>
         </div>
-        <div class="episodes-grid shelf-row${(typeof detailEpisodeStyle === 'function' ? detailEpisodeStyle() : 'horizontal') === 'list' ? ' is-list' : ''}" id="detail-episodes-grid"></div>
+        <div class="episodes-grid shelf-row${desktopSeasons ? ' desktop-episodes' : ''}${(typeof detailEpisodeStyle === 'function' ? detailEpisodeStyle() : 'horizontal') === 'list' ? ' is-list' : ''}" id="detail-episodes-grid"></div>
       </div>
     `;
   }
@@ -4177,6 +4207,7 @@ function renderDetailsScreen(preview, meta) {
   // Alterna Temporadas entre pôsteres e texto (SeasonViewMode do Nuvio Mobile)
   const seasonViewToggle = document.getElementById('btn-season-view-toggle');
   const seasonPills = document.getElementById('detail-season-pills');
+  if (seasonPills?.parentElement.classList.contains('desktop-seasons')) bindHorizontalDragScroll(seasonPills);
   if (seasonViewToggle && seasonPills) {
     try {
       if (localStorage.getItem('nuvio-season-view') === 'text') seasonPills.classList.add('is-text');
@@ -4292,6 +4323,7 @@ function renderDetailsScreen(preview, meta) {
             if (currentSeason === seasonNum) renderSeasonEpisodes(seasonNum);
           }).catch(() => requestedSeasons.delete(seasonNum));
       }
+      const overlayCards = grid.matches('.desktop-episodes:not(.is-list)');
       grid.innerHTML = eps.map((ep, idx) => {
         const epNum = ep.episode ?? ep.number ?? idx + 1;
         const thumb = ep.thumbnail || bg;
@@ -4300,20 +4332,30 @@ function renderDetailsScreen(preview, meta) {
         const notReleased = Number.isFinite(releasedTs) && releasedTs > nowTs;
         const blurred = appSettings?.blur_unwatched_episodes && !epWatched;
         const airLabel = ep.released ? formatDetailReleaseDate(ep.released) : '';
-        const epRatingRaw = ep.imdb_rating ?? ep.rating ?? ep.vote_average;
+        const imdb = Number(ep.imdb_rating ?? ep.imdbRating);
+        const epRatingRaw = imdb > 0 ? imdb : ep.rating ?? ep.vote_average;
+        const runtime = String(ep.runtime ?? '').trim();
+        const duration = /^\d+$/.test(runtime) ? (Number(runtime) > 0 ? runtime + 'm' : '') : runtime;
+        const episodeTag = `<span class="episode-ep-tag">T${seasonNum} E${epNum}</span>`;
         const epRating = epRatingRaw && Number(epRatingRaw) > 0 ? Number(epRatingRaw).toFixed(1) : '';
         return `
           <button class="episode-card${thumb ? '' : ' no-thumb'}" data-ep-idx="${idx}">
             <div class="episode-thumb-wrap">
               ${thumb ? `<img class="${blurred ? 'blurred-img' : ''}" src="${esc(thumb)}" alt="" loading="lazy" decoding="async" draggable="false" />` : ''}
-              <span class="episode-ep-tag">T${seasonNum} E${epNum}</span>
+              ${overlayCards ? '' : episodeTag}
               ${notReleased ? '<span class="episode-unavail-badge">Em breve</span>' : ''}
               ${epWatched ? '<span class="watched-badge" title="Assistido">&#10003;</span>' : ''}
             </div>
             <div class="episode-card-body">
+              ${overlayCards ? episodeTag : ''}
               <div class="episode-card-title">${esc(ep.title || ep.name || `Episódio ${epNum}`)}</div>
-              ${airLabel || epRating ? `<div class="episode-card-meta">${airLabel ? `<span>${esc(airLabel)}</span>` : ''}${epRating ? `<span class="episode-card-rating">★ ${esc(epRating)}</span>` : ''}</div>` : ''}
+              ${!overlayCards && (airLabel || epRating) ? `<div class="episode-card-meta">${airLabel ? `<span>${esc(airLabel)}</span>` : ''}${epRating ? `<span class="episode-card-rating">★ ${esc(epRating)}</span>` : ''}</div>` : ''}
               ${ep.overview || ep.description ? `<div class="episode-card-desc">${esc(ep.overview || ep.description)}</div>` : ''}
+              ${overlayCards && (duration || epRating || airLabel) ? `<div class="episode-overlay-meta">
+                ${duration ? `<span>${esc(duration)}</span>` : ''}
+                ${epRating ? `<span class="episode-overlay-rating">${imdb > 0 ? '<img src="assets/rating_imdb.png" alt="IMDb">' : '★'} ${esc(epRating)}</span>` : ''}
+                ${airLabel ? `<span class="episode-overlay-date">${esc(airLabel)}</span>` : ''}
+              </div>` : ''}
             </div>
           </button>
         `;
@@ -4416,8 +4458,10 @@ function renderDetailsScreen(preview, meta) {
 
     document.getElementById('detail-season-pills').querySelectorAll('[data-season]').forEach((pill) => {
       pill.addEventListener('click', () => {
-        document.getElementById('detail-season-pills').querySelectorAll('.season-pill').forEach((p) => p.classList.remove('active'));
-        pill.classList.add('active');
+        seasonPills.querySelectorAll('.season-pill').forEach(p => {
+          p.classList.toggle('active', p === pill);
+          p.setAttribute('aria-pressed', String(p === pill));
+        });
         renderSeasonEpisodes(Number(pill.dataset.season));
       });
     });
@@ -5144,7 +5188,7 @@ function activePartyProfile() {
 function partyIdentity() {
   return {
     displayName: activePartyProfile()?.name || 'Você',
-    avatarUrl: activePartyProfile()?.avatar_url || null,
+    avatarUrl: profileAvatarUrl(activePartyProfile()) || null,
     avatarColor: activePartyProfile()?.avatar_color_hex || null,
   };
 }
@@ -5270,7 +5314,7 @@ function watchPartyState() {
       name,
       initial: name.charAt(0).toUpperCase(),
       color: profile?.avatar_color_hex || '#1E88E5',
-      imageUrl: profile?.avatar_url || '',
+      imageUrl: profileAvatarUrl(profile),
     },
     labels: {
       title: 'Watch party',
@@ -7815,7 +7859,30 @@ function mountWebviewHtml5Player(req) {
   video.play().catch(() => {});
 }
 
+let playbackWakeLock = null;
+let requestingWakeLock = false;
+function syncPlaybackWakeLock() {
+  const st = activePlayerCtx?.latestState;
+  const needed = playerActive && st?.active && !st.paused && !st.ended && !document.hidden;
+  if (!needed) {
+    playbackWakeLock?.release().catch(() => {});
+    return;
+  }
+  if (navigator.wakeLock && !playbackWakeLock && !requestingWakeLock) {
+    requestingWakeLock = true;
+    navigator.wakeLock.request('screen').then(lock => {
+      playbackWakeLock = lock;
+      lock.addEventListener('release', () => {
+        if (playbackWakeLock === lock) playbackWakeLock = null;
+      });
+      syncPlaybackWakeLock();
+    }).catch(() => {}).finally(() => { requestingWakeLock = false; });
+  }
+}
+document.addEventListener('visibilitychange', syncPlaybackWakeLock);
+
 function updateFallbackPlayerUi(st) {
+  syncPlaybackWakeLock();
   playerCurrentPaused = !!st.paused;
   if (document.getElementById('player-shell')?.classList.contains('overlay-active')) return;
   document.getElementById('btn-player-playpause').textContent = st.paused ? 'Reproduzir' : 'Pausar';
@@ -7883,6 +7950,7 @@ async function closeEmbeddedPlayer() {
     teardownWebviewVideo();
     playerActive = false;
     activePlayerCtx = null;
+    syncPlaybackWakeLock();
     document.getElementById('player-shell').classList.remove('overlay-active', 'fallback-active', 'webview-overlay-active', 'mobile-controls-hidden', 'pip-mode');
     if (playerStateUnlisten) { playerStateUnlisten(); playerStateUnlisten = null; }
     if (playerUiEventUnlisten) { playerUiEventUnlisten(); playerUiEventUnlisten = null; }
@@ -7893,7 +7961,9 @@ async function closeEmbeddedPlayer() {
     }
 
     showView('view-app');
-    if (activeTabName() === 'streams' && activeMetaContext) {
+    if (!isAndroidWebView() && ctx?.mediaType === 'series' && ctx.contentId) {
+      await returnToSeries(ctx);
+    } else if (activeTabName() === 'streams' && activeMetaContext) {
       setTab('details');
     } else if (activeTabName() === 'home') {
       if (homeDomSuspended) restoreHomeDomFromMemory();

@@ -43,6 +43,7 @@ pub struct NuvioProfile {
     #[serde(default = "default_avatar_color")]
     pub avatar_color_hex: String,
     pub avatar_id: Option<String>,
+    #[serde(alias = "avatarUrl")]
     pub avatar_url: Option<String>,
     pub profile_background_id: Option<String>,
     pub profile_background_url: Option<String>,
