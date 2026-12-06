@@ -711,11 +711,19 @@
                   <div class="nv-group-label">Cards da Home</div>
                   <div class="nv-sheet">
                     <div class="nv-row nv-row-stack">
+                      <span class="nv-title">Pré-visualização ao vivo</span>
+                      <div class="poster-measurements">
+                        <div class="poster-img-wrap" id="poster-size-sample" aria-hidden="true"></div>
+                        <output id="poster-measures" aria-live="polite"></output>
+                      </div>
+                    </div>
+                    <div class="nv-row nv-row-stack">
                       <span class="nv-copy"><span class="nv-title">Largura do card</span><span class="nv-desc">Tamanho dos pôsteres nas fileiras da Home.</span></span>
                       <div class="nv-segment" role="group" aria-label="Largura do card">
                         <button type="button" data-poster-size="compact">Compacto</button>
+                        <button type="button" data-poster-size="dense">Denso</button>
                         <button type="button" data-poster-size="default">Padrão</button>
-                        <button type="button" data-poster-size="large">Grande</button>
+                        <button type="button" data-poster-size="balanced">Equilibrado</button>
                       </div>
                     </div>
                     <div class="nv-row nv-row-stack">
@@ -724,13 +732,6 @@
                         <button type="button" data-poster-radius="square">Reto</button>
                         <button type="button" data-poster-radius="rounded">Arredondado</button>
                         <button type="button" data-poster-radius="pill">Bem arredondado</button>
-                      </div>
-                    </div>
-                    <div class="nv-row nv-row-stack">
-                      <span class="nv-title">Pré-visualização ao vivo</span>
-                      <div class="poster-measurements">
-                        <div class="poster-img-wrap" id="poster-size-sample" aria-hidden="true"></div>
-                        <output id="poster-measures" aria-live="polite"></output>
                       </div>
                     </div>
                   </div>

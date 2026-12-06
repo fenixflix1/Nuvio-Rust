@@ -10991,12 +10991,13 @@ document.getElementById('set-home-hero-source')?.addEventListener('change', (e) 
 
 // --- POSTER CARD STYLE (largura e raio dos pôsteres da Home) ---
 const POSTER_CARD_STYLE_KEY = 'nuvio:poster-card-style';
-const POSTER_SIZE_OPTIONS = ['compact', 'default', 'large'];
+const POSTER_SIZE_OPTIONS = ['compact', 'dense', 'default', 'balanced'];
 const POSTER_RADIUS_OPTIONS = ['square', 'rounded', 'pill'];
 
 function posterCardStyleState() {
   let stored = {};
   try { stored = JSON.parse(localStorage.getItem(POSTER_CARD_STYLE_KEY) || '{}') || {}; } catch { stored = {}; }
+  if (stored.size === 'large') stored.size = 'balanced';
   return {
     size: POSTER_SIZE_OPTIONS.includes(stored.size) ? stored.size : 'default',
     radius: POSTER_RADIUS_OPTIONS.includes(stored.radius) ? stored.radius : 'rounded',
@@ -11019,12 +11020,12 @@ function applyPosterCardStyle() {
   document.body.dataset.posterSize = size;
   document.body.dataset.posterRadius = radius;
   updatePosterMeasurements();
-  document.querySelectorAll('[data-poster-size]').forEach((btn) => {
+  document.querySelectorAll('button[data-poster-size]').forEach((btn) => {
     const active = btn.dataset.posterSize === size;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
-  document.querySelectorAll('[data-poster-radius]').forEach((btn) => {
+  document.querySelectorAll('button[data-poster-radius]').forEach((btn) => {
     const active = btn.dataset.posterRadius === radius;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -11037,10 +11038,10 @@ function savePosterCardStyle(patch) {
   applyPosterCardStyle();
 }
 
-document.querySelectorAll('[data-poster-size]').forEach((btn) => {
+document.querySelectorAll('button[data-poster-size]').forEach((btn) => {
   btn.addEventListener('click', () => savePosterCardStyle({ size: btn.dataset.posterSize }));
 });
-document.querySelectorAll('[data-poster-radius]').forEach((btn) => {
+document.querySelectorAll('button[data-poster-radius]').forEach((btn) => {
   btn.addEventListener('click', () => savePosterCardStyle({ radius: btn.dataset.posterRadius }));
 });
 applyPosterCardStyle();

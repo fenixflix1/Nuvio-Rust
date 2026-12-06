@@ -979,17 +979,14 @@ html, body {
   height: 0;
 }
 
-body { --home-poster-width: 134px; }
-body[data-poster-size="compact"] { --home-poster-width: 112px; }
-body[data-poster-size="large"] { --home-poster-width: 208px; }
+body { --home-poster-width: 120px; }
+body[data-poster-size="compact"] { --home-poster-width: 104px; }
+body[data-poster-size="dense"] { --home-poster-width: 112px; }
+body[data-poster-size="balanced"] { --home-poster-width: 126px; }
 #home-catalogs-container .shelf-row { gap: 10px; }
-body:not([data-poster-size="compact"]):not([data-poster-size="large"]) #home-catalogs-container .poster-card {
+#home-catalogs-container .poster-card {
   width: var(--home-poster-width);
-  contain-intrinsic-size: auto 134px auto 224px;
-}
-body[data-poster-size="compact"] #home-catalogs-container .poster-card {
-  width: var(--home-poster-width);
-  contain-intrinsic-size: auto 112px auto 191px;
+  contain-intrinsic-size: auto var(--home-poster-width) auto calc(var(--home-poster-width) * 1.5 + 40px);
 }
 /* HomeContinueWatchingSection.kt: itemGap 16/18/20 pela largura da página */
 #home-cw-container { --home-cw-gap: 16px; }
@@ -5307,9 +5304,9 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
 .nv-title-with-back { display: flex; align-items: center; gap: 14px; }
 /* Poster Card Style (Ajustes → Layout → Poster Card Style) */
 body[data-poster-size="compact"] .poster-card { width: 148px; contain-intrinsic-size: 148px 222px; }
-body[data-poster-size="large"] .poster-card { width: 208px; contain-intrinsic-size: 208px 312px; }
+body[data-poster-size="balanced"] .poster-card { width: 208px; contain-intrinsic-size: 208px 312px; }
 body[data-poster-size="compact"] .poster-grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); }
-body[data-poster-size="large"] .poster-grid { grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); }
+body[data-poster-size="balanced"] .poster-grid { grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); }
 body[data-poster-radius="square"] .poster-img-wrap { border-radius: 2px; }
 body[data-poster-radius="pill"] .poster-img-wrap { border-radius: 22px; }
 /* TrailerCard usa o mesmo raio de canto do pôster (rememberPosterCardStyleUiState) */
@@ -8538,17 +8535,13 @@ body.mini-player-active #view-player.mini-player .webview-player-controls-frame 
 .desktop-presentation .detail-genres { margin-bottom: 16px; }
 .desktop-presentation .detail-actions-row { margin-top: 28px; }
 
-.desktop-presentation body { --home-poster-width: 176px; }
-.desktop-presentation body[data-poster-size="compact"] { --home-poster-width: 148px; }
-.desktop-presentation body[data-poster-size="large"] { --home-poster-width: 208px; }
-.desktop-presentation #tab-home #home-catalogs-container .poster-card {
-  width: var(--home-poster-width);
-  contain-intrinsic-size: auto var(--home-poster-width) auto calc(var(--home-poster-width) * 1.5 + 40px);
-}
+.desktop-presentation #tab-home { --continue-base-width: 176px; }
+.desktop-presentation body[data-poster-size="compact"] #tab-home { --continue-base-width: 148px; }
+.desktop-presentation body[data-poster-size="balanced"] #tab-home { --continue-base-width: 208px; }
 .desktop-presentation #tab-home #home-cw-container .cw-card:not(.cw-poster):not(.cw-wide) {
-  width: calc(var(--home-poster-width) * 1.964);
+  width: calc(var(--continue-base-width) * 1.964);
   aspect-ratio: 1.77;
-  contain-intrinsic-size: auto calc(var(--home-poster-width) * 1.964) auto calc(var(--home-poster-width) * 1.11);
+  contain-intrinsic-size: auto calc(var(--continue-base-width) * 1.964) auto calc(var(--continue-base-width) * 1.11);
 }
 
 #android-nav-group[hidden],
@@ -8587,12 +8580,6 @@ html[data-android-nav=classic] #desktop-sidebar { padding-bottom: env(safe-area-
 html.android-nav-glow:not([data-android-nav=classic]) :is(#desktop-sidebar,#android-nav-preview) { box-shadow: 0 0 15px #ffffff52; }
 html[data-android-nav] #desktop-sidebar.nav-collapsed { left: 16%; right: 16%; }
 html[data-android-nav] #desktop-sidebar.nav-collapsed .sidebar-label { display: none; }
-html[data-android-nav] body[data-poster-size=default] { --home-poster-width: 126px; }
-html[data-android-nav] body[data-poster-size=default] #home-catalogs-container .poster-card {
-  width: var(--home-poster-width);
-  contain-intrinsic-size: auto 126px auto 221px;
-}
-
 .poster-measurements { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
 #poster-size-sample { width: var(--home-poster-width); border-color: var(--border, #484848); }
 #poster-measures { white-space: pre-line; }
