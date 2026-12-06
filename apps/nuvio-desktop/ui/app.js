@@ -3972,7 +3972,7 @@ function renderDetailsScreen(preview, meta) {
         <div class="detail-ep-meta-bar" id="detail-ep-meta-bar">
           <span id="detail-ep-count"></span>
         </div>
-        <div class="episodes-grid shelf-row${desktopSeasons ? ' desktop-episodes' : ''}${(typeof detailEpisodeStyle === 'function' ? detailEpisodeStyle() : 'horizontal') === 'list' ? ' is-list' : ''}" id="detail-episodes-grid"></div>
+        <div class="episodes-grid shelf-row${(desktopSeasons || (isMobileDetail && !window.webOS)) ? ' overlay-episodes' : ''}${(typeof detailEpisodeStyle === 'function' ? detailEpisodeStyle() : 'horizontal') === 'list' ? ' is-list' : ''}" id="detail-episodes-grid"></div>
       </div>
     `;
   }
@@ -4037,7 +4037,7 @@ function renderDetailsScreen(preview, meta) {
           <h3 class="detail-section-title">Trailers</h3>
           <div class="trailer-cat-wrap">
             <select id="detail-trailer-category" class="trailer-cat-select" aria-label="Categoria de trailer">
-              ${categories.map((cat) => `<option value="${esc(cat)}"${cat === defaultTrailerCategory ? ' selected' : ''}>${esc(cat)}</option>`).join('')}
+              ${categories.map((cat) => `<option value="${esc(cat)}"${cat === defaultTrailerCategory ? ' selected' : ''} data-nv-menu-label="${esc(cat)} (${trailerGroups.get(cat).length})">${esc(cat)}</option>`).join('')}
             </select>
             <svg class="trailer-cat-chevron" viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
           </div>
@@ -4273,6 +4273,12 @@ function renderDetailsScreen(preview, meta) {
     };
     renderTrailersForCategory(defaultTrailerCategory);
     trailerSelect?.addEventListener('change', (e) => renderTrailersForCategory(e.target.value));
+    if (trailerSelect) {
+      // Usa o dropdown do app (Menu.kt) em vez do menu nativo do WebKit/GTK
+      document.querySelectorAll('.nv-dropdown-menu[data-nv-for="detail-trailer-category"]').forEach((menu) => menu.remove());
+      if (openNuvioDropdownState?.selectEl === trailerSelect) closeNuvioDropdown();
+      upgradeNuvioChipSelect(trailerSelect);
+    }
   }
 
   if (seasons.length > 0 && document.getElementById('detail-episodes-grid')) {
@@ -4302,7 +4308,7 @@ function renderDetailsScreen(preview, meta) {
             if (currentSeason === seasonNum) renderSeasonEpisodes(seasonNum);
           }).catch(() => requestedSeasons.delete(seasonNum));
       }
-      const overlayCards = grid.matches('.desktop-episodes:not(.is-list)');
+      const overlayCards = grid.matches('.overlay-episodes:not(.is-list)');
       grid.innerHTML = eps.map((ep, idx) => {
         const epNum = ep.episode ?? ep.number ?? idx + 1;
         const thumb = ep.thumbnail || bg;
@@ -10365,7 +10371,7 @@ function applySettingsToUi(s, patch = null) {
   document.getElementById('custom-theme-editor').classList.toggle('hidden', theme !== 'custom');
 
   // Navigation bar vs sidebar
-  const topNavMode = s.nav_style === 'top_bar';
+  const topNavMode = !isAndroidWebView() && s.nav_style === 'top_bar';
   const shellEl = document.getElementById('desktop-shell');
   const topnavEl = document.getElementById('desktop-topnav');
   const sidebarEl = document.getElementById('desktop-sidebar');
@@ -10997,10 +11003,22 @@ function posterCardStyleState() {
   };
 }
 
+const posterSample = document.getElementById('poster-size-sample');
+function updatePosterMeasurements() {
+  const { width, height } = posterSample.getBoundingClientRect();
+  if (!width) return;
+  const radius = parseFloat(getComputedStyle(posterSample).borderTopLeftRadius);
+  const unit = isAndroidWebView() ? 'dp' : 'px';
+  document.getElementById('poster-measures').textContent =
+    `Largura: ${Math.round(width)} ${unit}\nAltura: ${Math.round(height)} ${unit}\nRaio dos cantos: ${radius} ${unit}`;
+}
+new ResizeObserver(updatePosterMeasurements).observe(posterSample);
+
 function applyPosterCardStyle() {
   const { size, radius } = posterCardStyleState();
   document.body.dataset.posterSize = size;
   document.body.dataset.posterRadius = radius;
+  updatePosterMeasurements();
   document.querySelectorAll('[data-poster-size]').forEach((btn) => {
     const active = btn.dataset.posterSize === size;
     btn.classList.toggle('active', active);
@@ -11358,7 +11376,10 @@ async function refreshDiagnostics() {
   const versionEl = document.getElementById('set-app-version');
   try {
     const d = await invoke('get_diagnostics');
-    if (versionEl) versionEl.textContent = d?.version ? `v${d.version}` : '—';
+    if (versionEl) {
+      const releaseName = d?.version === '0.1.11' ? ' · Moldura' : '';
+      versionEl.textContent = d?.version ? `v${d.version}${releaseName}` : '—';
+    }
     const box = document.getElementById('diag-box');
     if (box) {
       box.textContent =
@@ -11429,6 +11450,7 @@ function upgradeNuvioChipSelect(selectEl) {
   menu.className = selectEl.classList.contains('streams-audio-chip-select')
     ? 'nv-dropdown-menu is-wide-menu hidden'
     : 'nv-dropdown-menu hidden';
+  if (selectEl.id) menu.dataset.nvFor = selectEl.id;
   menu.setAttribute('role', 'listbox');
 
   selectEl.insertAdjacentElement('afterend', wrap);
@@ -11445,7 +11467,7 @@ function upgradeNuvioChipSelect(selectEl) {
       const isSel = opt.value === selectEl.value;
       return `
         <button type="button" class="nv-dropdown-option${isSel ? ' is-selected' : ''}" role="option" aria-selected="${isSel ? 'true' : 'false'}" data-nv-opt="${esc(opt.value)}">
-          <span class="nv-dropdown-option-label">${esc(opt.textContent)}</span>
+          <span class="nv-dropdown-option-label">${esc(opt.dataset.nvMenuLabel || opt.textContent)}</span>
           ${isSel ? NV_DROPDOWN_CHECK : ''}
         </button>`;
     }).join('');
@@ -11688,10 +11710,57 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
   let stretchPx = 0;
 
   const setNavCollapsed = (collapsed) => {
+    const mode = document.documentElement.dataset.androidNav;
+    if (mode && mode !== 'adaptive') collapsed = mode === 'compact';
     if (navCollapsed === collapsed) return;
     navCollapsed = collapsed;
     document.getElementById('desktop-sidebar')?.classList.toggle('nav-collapsed', collapsed);
   };
+
+  if (isAndroidWebView()) {
+    const root = document.documentElement;
+    const modes = { adaptive: 'Adaptativo', expanded: 'Sempre expandido', compact: 'Sempre compacto', classic: 'Clássico' };
+    const savedMode = localStorage.getItem('android-nav-mode');
+    const sheet = document.getElementById('android-nav-sheet');
+    const preview = document.getElementById('android-nav-preview');
+    const choices = document.getElementById('android-nav-modes');
+    const glow = document.getElementById('android-nav-glow');
+    root.dataset.androidNav = Object.hasOwn(modes, savedMode) ? savedMode : 'compact';
+    glow.checked = localStorage.getItem('android-nav-glow') === 'true';
+    document.getElementById('android-nav-group').hidden = false;
+    choices.innerHTML = Object.entries(modes).map(([key, label]) =>
+      `<button type="button" data-mode="${key}">${label}</button>`).join('');
+    const icons = [['home', 'Início'], ['search', 'Buscar'], ['library', 'Biblioteca'], ['settings', 'Perfil']];
+    preview.innerHTML = icons.map(([icon, label], index) =>
+      `<button type="button" aria-label="${label}" aria-pressed="${index === 0}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-${icon}"/></svg><span>${label}</span></button>`).join('');
+    const refreshNav = () => {
+      const mode = root.dataset.androidNav;
+      root.classList.toggle('android-nav-glow', glow.checked);
+      document.getElementById('android-nav-summary').textContent =
+        modes[mode] + ' · Brilho ' + (glow.checked ? 'ativado' : 'desativado');
+      for (const button of choices.children) button.setAttribute('aria-pressed', button.dataset.mode === mode);
+      setNavCollapsed(mode === 'compact');
+      preview.classList.toggle('compact', mode === 'compact');
+    };
+    choices.onclick = event => {
+      if (!event.target.dataset.mode) return;
+      root.dataset.androidNav = event.target.dataset.mode;
+      localStorage.setItem('android-nav-mode', root.dataset.androidNav);
+      refreshNav();
+    };
+    glow.onchange = () => {
+      localStorage.setItem('android-nav-glow', String(glow.checked));
+      refreshNav();
+    };
+    preview.onclick = event => {
+      const selected = event.target.closest('button');
+      if (!selected) return;
+      for (const button of preview.children) button.setAttribute('aria-pressed', button === selected);
+      if (root.dataset.androidNav === 'adaptive') preview.classList.toggle('compact');
+    };
+    document.getElementById('android-nav-open').onclick = () => sheet.showModal();
+    refreshNav();
+  }
 
   const applyStretch = (px) => {
     stretchPx = Math.max(0, Math.min(120, px));

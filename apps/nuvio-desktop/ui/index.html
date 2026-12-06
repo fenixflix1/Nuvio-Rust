@@ -507,6 +507,20 @@
 
               <div class="settings-section" id="sec-layout">
                 <div class="nv-screen-title"><h2>Layout &amp; navegação</h2></div>
+                <div class="nv-group" id="android-nav-group" hidden>
+                  <div class="nv-group-label">Barra de navegação</div>
+                  <div class="nv-sheet"><button class="nv-row nv-link-row" id="android-nav-open" type="button">
+                    <span class="nv-copy"><span class="nv-title">Barra de navegação</span><span class="nv-desc" id="android-nav-summary"></span></span>
+                  </button></div>
+                  <dialog id="android-nav-sheet" aria-labelledby="android-nav-title">
+                    <h3 id="android-nav-title">Barra de navegação</h3>
+                    <div class="android-nav-scene"><div id="android-nav-preview" aria-label="Prévia da navegação"></div></div>
+                    <p class="nv-desc">Toque na barra para testar.</p>
+                    <div id="android-nav-modes"></div>
+                    <label class="nv-row"><span class="nv-copy"><span class="nv-title">Brilho de vidro</span><span class="nv-desc">Adiciona uma luz suave ao redor da barra flutuante.</span></span><span class="nuvio-switch"><input id="android-nav-glow" type="checkbox"><span class="nuvio-switch-track"></span></span></label>
+                    <form method="dialog"><button class="android-nav-done">Concluído</button></form>
+                  </dialog>
+                </div>
                 <div class="nv-group">
                   <div class="nv-group-label">Navegação desktop</div>
                   <div class="nv-sheet">
@@ -594,7 +608,7 @@
                         <button type="button" data-episode-style="list"><i aria-hidden="true"></i><strong>Lista</strong><small>Cards empilhados com foco em detalhes</small></button>
                       </div>
                     </div>
-                    <label class="nv-row"><span class="nv-copy"><span class="nv-title">Desfocar miniaturas de episódios não assistidos</span></span><span class="nuvio-switch"><input type="checkbox" id="set-blur-episodes" /><span class="nuvio-switch-track"></span></span></label>
+                    <label class="nv-row"><span class="nv-copy"><span class="nv-title">Desfocar episódios não assistidos</span></span><span class="nuvio-switch"><input type="checkbox" id="set-blur-episodes" /><span class="nuvio-switch-track"></span></span></label>
                   </div>
                   <div class="detail-sections-heading">
                     <span class="nv-group-label">Seções</span>
@@ -710,6 +724,13 @@
                         <button type="button" data-poster-radius="square">Reto</button>
                         <button type="button" data-poster-radius="rounded">Arredondado</button>
                         <button type="button" data-poster-radius="pill">Bem arredondado</button>
+                      </div>
+                    </div>
+                    <div class="nv-row nv-row-stack">
+                      <span class="nv-title">Pré-visualização ao vivo</span>
+                      <div class="poster-measurements">
+                        <div class="poster-img-wrap" id="poster-size-sample" aria-hidden="true"></div>
+                        <output id="poster-measures" aria-live="polite"></output>
                       </div>
                     </div>
                   </div>

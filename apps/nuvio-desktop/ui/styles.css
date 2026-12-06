@@ -649,6 +649,8 @@ html, body {
   position: relative;
   width: 100%;
   height: clamp(460px, 56cqw, 640px);
+  /* HomeHeroSection.kt: clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)) */
+  border-radius: 0 0 28px 28px;
   overflow: hidden;
   background: var(--bg);
   contain: layout paint;
@@ -697,7 +699,8 @@ html, body {
 .hero-content {
   position: absolute;
   left: var(--page-inset);
-  bottom: 36px;
+  /* homeHeroLayout(contentVerticalPadding = 40.dp) */
+  bottom: 40px;
   width: 58%;
   max-width: 760px;
   z-index: 3;
@@ -890,7 +893,8 @@ html, body {
   padding: 12px var(--page-inset) 48px;
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  /* HomeScreen.kt: cada seção fecha com padding(bottom = 12.dp) */
+  gap: 12px;
 }
 .shelf-section {
   contain: layout style;
@@ -900,7 +904,8 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
+  /* ShelfComponents.kt: controlGap (8) + Space.s2 (2) */
+  margin-bottom: 10px;
 }
 .shelf-title-btn {
   background: transparent;
@@ -920,8 +925,9 @@ html, body {
 
 /* Rounded > button matching NuvioViewAllPill in ShelfComponents.kt */
 .view-all-pill {
-  width: 36px;
-  height: 36px;
+  /* Home usa NuvioViewAllPillSize.Compact = Space.s32 */
+  width: 32px;
+  height: 32px;
   border-radius: 16px;
   background: var(--bg-card);
   border: 1px solid rgba(255, 255, 255, 0.06);
@@ -973,16 +979,23 @@ html, body {
   height: 0;
 }
 
+body { --home-poster-width: 134px; }
+body[data-poster-size="compact"] { --home-poster-width: 112px; }
+body[data-poster-size="large"] { --home-poster-width: 208px; }
 #home-catalogs-container .shelf-row { gap: 10px; }
 body:not([data-poster-size="compact"]):not([data-poster-size="large"]) #home-catalogs-container .poster-card {
-  width: 134px;
+  width: var(--home-poster-width);
   contain-intrinsic-size: auto 134px auto 224px;
 }
 body[data-poster-size="compact"] #home-catalogs-container .poster-card {
-  width: 112px;
+  width: var(--home-poster-width);
   contain-intrinsic-size: auto 112px auto 191px;
 }
-#home-cw-container .shelf-row { gap: 16px; }
+/* HomeContinueWatchingSection.kt: itemGap 16/18/20 pela largura da página */
+#home-cw-container { --home-cw-gap: 16px; }
+@container (min-width: 1024px) { #home-cw-container { --home-cw-gap: 18px; } }
+@container (min-width: 1440px) { #home-cw-container { --home-cw-gap: 20px; } }
+#home-cw-container .shelf-row { gap: var(--home-cw-gap); }
 #home-cw-container .cw-card:not(.cw-poster) {
   width: min(264px, 88vw);
   contain-intrinsic-size: auto 264px auto 149px;
@@ -2074,11 +2087,13 @@ img.meta-badge-logo { width: auto; }
 
 .detail-section-title {
   margin: 0 0 14px;
-  font-size: 18px;
-  font-weight: 700;
+  /* DetailSection.kt: 20.sp, 22.sp a partir de 720dp, SemiBold */
+  font-size: 20px;
+  font-weight: 600;
   color: var(--text-primary);
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.72);
 }
+@container (min-width: 720px) { .detail-section-title { font-size: 22px; } }
 .production-chips-row {
   display: flex;
   flex-wrap: wrap;
@@ -2105,7 +2120,8 @@ img.meta-badge-logo { width: auto; }
 .trailer-header-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  /* DetailTrailersSection.kt: Row spacedBy(10.dp) */
+  gap: 10px;
   margin-bottom: 14px;
 }
 .trailer-header-row .detail-section-title {
@@ -2120,12 +2136,13 @@ img.meta-badge-logo { width: auto; }
   appearance: none;
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
+  /* trailerSectionSizing: selectorRadius 20, padding 14/8, labelLarge SemiBold */
+  border-radius: 20px;
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
-  padding: 6px 32px 6px 14px;
+  padding: 8px 34px 8px 14px;
   cursor: pointer;
 }
 .trailer-cat-select option {
@@ -2134,15 +2151,37 @@ img.meta-badge-logo { width: auto; }
 }
 .trailer-cat-chevron {
   position: absolute;
-  right: 10px;
+  right: 8px;
+  width: 22px;
+  height: 22px;
   pointer-events: none;
   color: var(--text-secondary);
 }
+/* Seletor de categoria: dropdown do app (Menu.kt) em vez do menu nativo do GTK */
+.trailer-cat-wrap .nv-chip-trigger {
+  position: relative;
+  padding: 8px 34px 8px 14px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.14);
+  font-size: 14px;
+  font-weight: 600;
+}
+.trailer-cat-wrap .nv-chip-trigger-chevron {
+  position: absolute;
+  right: 8px;
+  width: 22px;
+  height: 22px;
+}
+.trailer-cat-wrap:has(select.is-upgraded) .trailer-cat-chevron { display: none; }
+/* Sizing do Compose mede a largura da seção (BoxWithConstraints) */
+.detail-trailers-section { container-type: inline-size; }
 .detail-trailers-row {
-  gap: 16px;
+  gap: 12px;
 }
 .trailer-card {
-  width: 260px;
+  /* trailerSectionSizing: 200/240/260/280 dp pela largura */
+  width: 200px;
   flex-shrink: 0;
   background: transparent;
   border: none;
@@ -2178,10 +2217,10 @@ img.meta-badge-logo { width: auto; }
 .trailer-thumb-scrim {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.16);
+  background: rgba(0, 0, 0, 0.2);
 }
 .trailer-card-title {
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-primary);
   line-height: 1.3;
@@ -2191,8 +2230,26 @@ img.meta-badge-logo { width: auto; }
   overflow: hidden;
 }
 .trailer-card-year {
-  font-size: 12px;
+  font-size: 10px;
   color: var(--text-secondary);
+}
+@container (min-width: 768px) {
+  .detail-trailers-row { gap: 12px; }
+  .trailer-card { width: 240px; }
+  .trailer-card-title { font-size: 14px; }
+  .trailer-card-year { font-size: 12px; }
+}
+@container (min-width: 1024px) {
+  .detail-trailers-row { gap: 14px; }
+  .trailer-card { width: 260px; }
+  .trailer-card-title { font-size: 15px; }
+  .trailer-card-year { font-size: 13px; }
+}
+@container (min-width: 1200px) {
+  .detail-trailers-row { gap: 16px; }
+  .trailer-card { width: 280px; }
+  .trailer-card-title { font-size: 16px; }
+  .trailer-card-year { font-size: 14px; }
 }
 .detail-info-table {
   max-width: 720px;
@@ -5255,6 +5312,9 @@ body[data-poster-size="compact"] .poster-grid { grid-template-columns: repeat(au
 body[data-poster-size="large"] .poster-grid { grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); }
 body[data-poster-radius="square"] .poster-img-wrap { border-radius: 2px; }
 body[data-poster-radius="pill"] .poster-img-wrap { border-radius: 22px; }
+/* TrailerCard usa o mesmo raio de canto do pôster (rememberPosterCardStyleUiState) */
+body[data-poster-radius="square"] .trailer-thumb-wrap { border-radius: 2px; }
+body[data-poster-radius="pill"] .trailer-thumb-wrap { border-radius: 22px; }
 
 /* Formato dos cards de "Continuar Assistindo" (Ajustes → Layout → Continuar Assistindo) */
 .cw-style-options {
@@ -8346,11 +8406,11 @@ body.mini-player-active #view-player.mini-player .webview-player-controls-frame 
 .desktop-seasons .season-pill:hover { color: #fff; }
 .desktop-seasons .season-pill:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
 
-.desktop-episodes:not(.is-list) {
+.overlay-episodes:not(.is-list) {
   flex-direction: row;
   overflow-x: auto;
 }
-.desktop-episodes:not(.is-list) .episode-card {
+.overlay-episodes:not(.is-list) .episode-card {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -8361,21 +8421,21 @@ body.mini-player-active #view-player.mini-player .webview-player-controls-frame 
   border-radius: 14px;
   background: #171614;
 }
-.desktop-episodes:not(.is-list) .episode-thumb-wrap {
+.overlay-episodes:not(.is-list) .episode-thumb-wrap {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   aspect-ratio: auto;
 }
-.desktop-episodes:not(.is-list) .episode-thumb-wrap::after {
+.overlay-episodes:not(.is-list) .episode-thumb-wrap::after {
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
   background: linear-gradient(180deg, #0003 0%, #0006 36%, #000e 100%);
 }
-.desktop-episodes:not(.is-list) .episode-card-body {
+.overlay-episodes:not(.is-list) .episode-card-body {
   position: relative;
   display: grid;
   flex: none;
@@ -8384,13 +8444,13 @@ body.mini-player-active #view-player.mini-player .webview-player-controls-frame 
   padding: clamp(12px, 1.2vw, 18px);
   color: #fff;
 }
-.desktop-episodes:not(.is-list) .episode-ep-tag {
+.overlay-episodes:not(.is-list) .episode-ep-tag {
   position: static;
   justify-self: start;
   padding: 6px 10px;
   font-size: 13px;
 }
-.desktop-episodes:not(.is-list) .episode-card-title {
+.overlay-episodes:not(.is-list) .episode-card-title {
   font-size: clamp(19px, 1.4vw, 23px);
   font-weight: 700;
   line-height: 1.2;
@@ -8399,7 +8459,7 @@ body.mini-player-active #view-player.mini-player .webview-player-controls-frame 
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.desktop-episodes:not(.is-list) .episode-card-desc {
+.overlay-episodes:not(.is-list) .episode-card-desc {
   color: #e1dfde;
   font-size: clamp(15px, 1.12vw, 19px);
   line-height: 1.36;
@@ -8416,6 +8476,39 @@ body.mini-player-active #view-player.mini-player .webview-player-controls-frame 
 .episode-overlay-rating { color: #f5c518; gap: 4px; }
 .episode-overlay-rating img { height: 16px; width: auto; }
 .episode-overlay-date { margin-left: auto; }
+
+.is-mobile-detail .overlay-episodes:not(.is-list) .episode-card {
+  width: min(68vw, 340px);
+  aspect-ratio: 1.61;
+  min-height: 0;
+  border-radius: 12px;
+}
+.is-mobile-detail .overlay-episodes:not(.is-list) .episode-card-body {
+  justify-content: stretch;
+  padding: 9px;
+  gap: 4px;
+}
+.is-mobile-detail .overlay-episodes:not(.is-list) .episode-ep-tag {
+  font-size: 9px;
+  padding: 2px 6px;
+}
+.is-mobile-detail .overlay-episodes:not(.is-list) .episode-card-title { font-size: 14px; }
+.is-mobile-detail .overlay-episodes:not(.is-list) .episode-card-desc {
+  font-size: 11px;
+  -webkit-line-clamp: 2;
+}
+.is-mobile-detail .episode-overlay-meta,
+.is-mobile-detail .episode-overlay-rating { font-size: 10px; }
+.is-mobile-detail .episode-overlay-rating img { height: 10px; }
+.is-mobile-detail .detail-ep-meta-bar:has(+ .overlay-episodes:not(.is-list)) { display: none; }
+.is-mobile-detail .season-pills.is-text .season-pill {
+  border: 0;
+  background: transparent;
+}
+.is-mobile-detail .season-pills.is-text .season-pill.active {
+  background: #171717;
+  color: white;
+}
 
 .desktop-presentation #tab-details .detail-hero {
   display: flex;
@@ -8445,9 +8538,9 @@ body.mini-player-active #view-player.mini-player .webview-player-controls-frame 
 .desktop-presentation .detail-genres { margin-bottom: 16px; }
 .desktop-presentation .detail-actions-row { margin-top: 28px; }
 
-.desktop-presentation #tab-home { --home-poster-width: 176px; }
-.desktop-presentation body[data-poster-size="compact"] #tab-home { --home-poster-width: 148px; }
-.desktop-presentation body[data-poster-size="large"] #tab-home { --home-poster-width: 208px; }
+.desktop-presentation body { --home-poster-width: 176px; }
+.desktop-presentation body[data-poster-size="compact"] { --home-poster-width: 148px; }
+.desktop-presentation body[data-poster-size="large"] { --home-poster-width: 208px; }
 .desktop-presentation #tab-home #home-catalogs-container .poster-card {
   width: var(--home-poster-width);
   contain-intrinsic-size: auto var(--home-poster-width) auto calc(var(--home-poster-width) * 1.5 + 40px);
@@ -8457,3 +8550,49 @@ body.mini-player-active #view-player.mini-player .webview-player-controls-frame 
   aspect-ratio: 1.77;
   contain-intrinsic-size: auto calc(var(--home-poster-width) * 1.964) auto calc(var(--home-poster-width) * 1.11);
 }
+
+#android-nav-group[hidden],
+html[data-android-nav] .nv-row:has(:is(#set-nav-mode, #set-nav-style)),
+html[data-android-nav] .nv-group-label:has(+ .nv-sheet #set-nav-style) { display: none; }
+#android-nav-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  margin: 0 auto;
+  box-sizing: border-box;
+  width: min(100%, 480px);
+  max-height: 92dvh;
+  overflow: auto;
+  padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+  color: var(--text-primary);
+  background: #1b1b1b;
+  border: 1px solid #414141;
+  border-radius: 26px 26px 0 0;
+}
+#android-nav-sheet::before { content: ""; display: block; margin: 0 auto; width: 34px; height: 4px; background: #555; border-radius: 5px; }
+#android-nav-sheet::backdrop { background: #000a; }
+#android-nav-sheet h3 { margin: 16px 4px; }
+.android-nav-scene { display: grid; align-items: end; height: 130px; padding: 12px; border-radius: 20px; background: repeating-linear-gradient(90deg, transparent 0 30%, #222 30% 33%), linear-gradient(145deg,#676767,#262626); }
+#android-nav-preview { display: flex; justify-self: center; padding: 3px; width: 94%; background: #333e; border-radius: 32px; }
+#android-nav-preview button { flex: 1; border-radius: inherit; color: #ddd; }
+#android-nav-preview svg { width: 21px; height: 21px; display: block; margin: auto; }
+#android-nav-preview span { font-size: 10px; }
+#android-nav-preview.compact { width: 72%; }
+#android-nav-preview.compact span { display: none; }
+#android-nav-preview [aria-pressed=true], #android-nav-modes [aria-pressed=true] { background: #484848; }
+#android-nav-modes button { display: block; width: 100%; padding: 14px; text-align: left; border-radius: 12px; color: inherit; }
+#android-nav-modes [aria-pressed=true]::after { content: "✓"; float: right; }
+.android-nav-done { width: 100%; padding: 12px; margin-top: 12px; background: white; color: black; border-radius: 14px; }
+html[data-android-nav=classic] :is(#desktop-sidebar, #android-nav-preview) { left: 0; right: 0; bottom: 0; border-radius: 0; background: #191919; }
+html[data-android-nav=classic] #desktop-sidebar { padding-bottom: env(safe-area-inset-bottom); }
+html.android-nav-glow:not([data-android-nav=classic]) :is(#desktop-sidebar,#android-nav-preview) { box-shadow: 0 0 15px #ffffff52; }
+html[data-android-nav] #desktop-sidebar.nav-collapsed { left: 16%; right: 16%; }
+html[data-android-nav] #desktop-sidebar.nav-collapsed .sidebar-label { display: none; }
+html[data-android-nav] body[data-poster-size=default] { --home-poster-width: 126px; }
+html[data-android-nav] body[data-poster-size=default] #home-catalogs-container .poster-card {
+  width: var(--home-poster-width);
+  contain-intrinsic-size: auto 126px auto 221px;
+}
+
+.poster-measurements { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+#poster-size-sample { width: var(--home-poster-width); border-color: var(--border, #484848); }
+#poster-measures { white-space: pre-line; }
