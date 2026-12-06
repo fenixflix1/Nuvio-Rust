@@ -3816,7 +3816,6 @@ select.is-upgraded {
 }
 .season-thumb-fallback,
 .detail-seasons-heading,
-.detail-ep-toolbar,
 .detail-ep-meta-bar { display: none; }
 .detail-seasons-header {
   display: flex;
@@ -6492,40 +6491,6 @@ body[data-poster-radius="pill"] .poster-img-wrap { border-radius: 22px; }
   .cast-avatar-circle { width: 80px; height: 80px; }
   .cast-actor-name { font-size: 14px; }
   .cast-char-name { font-size: 12px; }
-  .detail-ep-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 10px;
-  }
-  .detail-ep-search-wrap {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 40px;
-    padding: 0 12px;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    color: var(--text-muted);
-  }
-  .detail-ep-search-wrap input {
-    border: 0;
-    background: transparent;
-    padding: 0;
-    font-size: 13px;
-    color: var(--text-primary);
-  }
-  .detail-ep-sort-btn {
-    flex-shrink: 0;
-    height: 40px;
-    padding: 0 14px;
-    border-radius: 12px;
-    font-size: 12.5px;
-    white-space: nowrap;
-  }
   .detail-ep-meta-bar {
     display: flex;
     align-items: center;
@@ -6534,25 +6499,8 @@ body[data-poster-radius="pill"] .poster-img-wrap { border-radius: 22px; }
     color: var(--text-muted);
     margin-bottom: 10px;
   }
-  .episodes-grid {
-    flex-direction: column;
-    overflow-x: visible;
-    gap: 10px;
-    padding: 0;
-    cursor: default;
-  }
-  .episode-card {
-    width: 100%;
-    display: flex;
-    flex-direction: row;
-    align-items: stretch;
-    border-radius: 14px;
-    background: var(--bg-elevated);
-  }
-  .episode-thumb-wrap {
-    width: 132px;
-    flex-shrink: 0;
-    aspect-ratio: 16 / 9;
+  .episodes-grid:not(.is-list) .episode-card {
+    width: min(286px, 85%);
   }
   .episode-card-body {
     flex: 1;
@@ -8468,3 +8416,44 @@ body.mini-player-active #view-player.mini-player .webview-player-controls-frame 
 .episode-overlay-rating { color: #f5c518; gap: 4px; }
 .episode-overlay-rating img { height: 16px; width: auto; }
 .episode-overlay-date { margin-left: auto; }
+
+.desktop-presentation #tab-details .detail-hero {
+  display: flex;
+  align-items: flex-end;
+  min-height: 660px;
+  height: auto;
+  padding: 90px var(--page-inset) 40px;
+}
+.desktop-presentation #tab-details .detail-hero-content {
+  position: relative;
+  inset: auto;
+  max-width: min(100%, calc(760px - var(--page-inset) - 32px));
+}
+.desktop-presentation .detail-screen-bg {
+  margin-left: auto;
+  width: min(100%, calc(177.778vh + max(0px, 100% - 266.667vh)));
+  object-position: center 20%;
+}
+@media (min-aspect-ratio: 16/9) and (max-aspect-ratio: 24/9) {
+  .desktop-presentation .detail-screen-bg { object-fit: contain; }
+}
+.desktop-presentation .detail-scrim-side {
+  background: linear-gradient(to right, var(--bg), color-mix(in srgb, var(--bg) 98%, transparent) 12%, color-mix(in srgb, var(--bg) 72%, transparent) 34%, color-mix(in srgb, var(--bg) 32%, transparent) 62%, transparent);
+}
+.desktop-presentation .detail-fact-row { gap: 8px 16px; font-size: 16px; font-weight: 700; }
+.desktop-presentation .desktop-detail-ratings { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; max-width: 520px; }
+.desktop-presentation .detail-genres { margin-bottom: 16px; }
+.desktop-presentation .detail-actions-row { margin-top: 28px; }
+
+.desktop-presentation #tab-home { --home-poster-width: 176px; }
+.desktop-presentation body[data-poster-size="compact"] #tab-home { --home-poster-width: 148px; }
+.desktop-presentation body[data-poster-size="large"] #tab-home { --home-poster-width: 208px; }
+.desktop-presentation #tab-home #home-catalogs-container .poster-card {
+  width: var(--home-poster-width);
+  contain-intrinsic-size: auto var(--home-poster-width) auto calc(var(--home-poster-width) * 1.5 + 40px);
+}
+.desktop-presentation #tab-home #home-cw-container .cw-card:not(.cw-poster):not(.cw-wide) {
+  width: calc(var(--home-poster-width) * 1.964);
+  aspect-ratio: 1.77;
+  contain-intrinsic-size: auto calc(var(--home-poster-width) * 1.964) auto calc(var(--home-poster-width) * 1.11);
+}

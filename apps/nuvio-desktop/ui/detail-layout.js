@@ -5,7 +5,7 @@
 const DETAIL_SECTION_DEFS = [
   { id: 'actions', label: 'Ações', desc: 'Assistir, trailer, biblioteca e episódio aleatório.', fixed: true },
   { id: 'overview', label: 'Visão geral', desc: 'Sinopse, créditos e notas do cabeçalho.', fixed: true },
-  { id: 'episodes', label: 'Episódios', desc: 'Temporadas, busca e grade de episódios.' },
+  { id: 'episodes', label: 'Episódios', desc: 'Temporadas e episódios.' },
   { id: 'production', label: 'Produção', desc: 'Estúdios e emissoras.' },
   { id: 'cast', label: 'Elenco', desc: 'Atores e personagens.' },
   { id: 'trailers', label: 'Trailers', desc: 'Trailers, teasers e extras.' },

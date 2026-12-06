@@ -1,6 +1,10 @@
 const invoke = (cmd, args = {}) => window.__TAURI__.core.invoke(cmd, args);
 const listen = (event, cb) => window.__TAURI__.event.listen(event, cb);
 
+const desktopPresentation = /Windows|Linux/i.test(navigator.userAgent)
+  && !/Android|webOS|web0S/i.test(navigator.userAgent) && !window.webOS;
+document.documentElement.classList.toggle('desktop-presentation', desktopPresentation);
+
 const THEMES = [
   { id: 'white', label: 'Original', color: '#F5F5F5' },
   { id: 'gold', label: 'Gold', color: '#E8A91C' },
@@ -3747,8 +3751,10 @@ function renderDetailsScreen(preview, meta) {
   const m = meta || {};
   const title = m.name || preview.name || 'Sem título';
   const rawBg = m.background || preview.banner || m.poster || '';
-  const bg = optimizeBackdropUrl(rawBg, 1280);
-  const isMobileDetail = isMobileLayout() || isAndroidWebView();
+  const bg = desktopPresentation
+    ? rawBg.replace(/(image\.tmdb\.org\/t\/p\/)w\d+\//, '$1original/')
+    : optimizeBackdropUrl(rawBg, 1280);
+  const isMobileDetail = !desktopPresentation && (isMobileLayout() || isAndroidWebView());
   document.getElementById('tab-details')?.classList.toggle('is-mobile-detail', isMobileDetail);
   const backdropEl = document.getElementById('detail-screen-backdrop');
   if (backdropEl) {
@@ -3838,15 +3844,16 @@ function renderDetailsScreen(preview, meta) {
       ${releaseYear ? `<span class="detail-fact-year">${esc(releaseYear)}</span>` : (release ? `<span class="detail-fact-year">${esc(formatDetailReleaseDate(release))}</span>` : '')}
       ${seasonCountLabel ? `<span class="detail-fact-item">${esc(seasonCountLabel)}</span>` : ''}
       ${runtime ? `<span class="detail-fact-item">${esc(runtime)}</span>` : ''}
-      ${badgeParts.length ? `
+      ${desktopPresentation ? (ageRating ? `<span class="detail-age-badge">${esc(ageRating)}</span>` : '') : badgeParts.length ? `
         <span class="hero-status-pill">
           <span>${esc(badgeParts[0])}</span>
           ${badgeParts[1] ? `<span class="hero-status-divider"></span><span>${esc(badgeParts[1])}</span>` : ''}
         </span>
       ` : ''}
       ${showDetailImdb ? `<span class="imdb-chip"><img src="assets/rating_imdb.png" alt="IMDb" /> ${esc(imdb)}</span>` : ''}
-      ${extRatingsHtml}
+      ${desktopPresentation ? '' : extRatingsHtml}
     </div>
+    ${desktopPresentation && extRatingsHtml ? `<div class="desktop-detail-ratings">${extRatingsHtml}</div>` : ''}
   `;
   const creditsHtml = creditLines.length ? `
     <div class="detail-credit-lines">
@@ -3902,7 +3909,7 @@ function renderDetailsScreen(preview, meta) {
         ` : `
           ${factsRowHtml}
           ${genreLine ? `<div class="detail-genres">${esc(genreLine)}</div>` : ''}
-          ${creditsHtml}
+          ${desktopPresentation ? '' : creditsHtml}
           ${synopsisHtml}
           ${actionsRowHtml}
         `}
@@ -3962,16 +3969,8 @@ function renderDetailsScreen(preview, meta) {
           </div>
           <button class="season-view-toggle" id="btn-season-view-toggle" type="button" aria-label="Alternar visualização das temporadas">Pôsteres</button>
         </div>
-        <div class="detail-ep-toolbar">
-          <div class="detail-ep-search-wrap">
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14"/></svg>
-            <input type="search" id="detail-ep-search" placeholder="Pesquisar título, sinopse..." />
-          </div>
-          <button type="button" class="btn-ghost detail-ep-sort-btn" id="btn-detail-ep-sort">Ordenar</button>
-        </div>
         <div class="detail-ep-meta-bar" id="detail-ep-meta-bar">
           <span id="detail-ep-count"></span>
-          <span id="detail-ep-order-label">Episódio: do primeiro ao último</span>
         </div>
         <div class="episodes-grid shelf-row${desktopSeasons ? ' desktop-episodes' : ''}${(typeof detailEpisodeStyle === 'function' ? detailEpisodeStyle() : 'horizontal') === 'list' ? ' is-list' : ''}" id="detail-episodes-grid"></div>
       </div>
@@ -4049,6 +4048,7 @@ function renderDetailsScreen(preview, meta) {
   }
 
   const infoRows = [
+    ...(desktopPresentation ? creditLines : []),
     statusLabel && ['Status', statusLabel],
     release && ['Informações de lançamento', formatDetailReleaseDate(release)],
     runtime && ['Duração', runtime],
@@ -4278,34 +4278,13 @@ function renderDetailsScreen(preview, meta) {
   if (seasons.length > 0 && document.getElementById('detail-episodes-grid')) {
     const requestedSeasons = new Set();
     let currentSeason = seasons.find((s) => s > 0) ?? seasons[0];
-    let epSearchQuery = '';
-    let epDescending = false;
     const nowTs = Date.now();
 
     const renderSeasonEpisodes = (seasonNum) => {
       currentSeason = seasonNum;
-      const allSeasonEps = videos.filter((v) => (v.season ?? 1) === seasonNum);
-      const q = epSearchQuery.trim().toLowerCase();
-      let eps = q
-        ? allSeasonEps.filter((ep) => {
-          const epTitle = String(ep.title || ep.name || '').toLowerCase();
-          const epDesc = String(ep.overview || ep.description || '').toLowerCase();
-          const epNum = String(ep.episode ?? ep.number ?? '');
-          return epTitle.includes(q) || epDesc.includes(q) || epNum === q;
-        })
-        : allSeasonEps.slice();
-      if (epDescending) eps.reverse();
-
+      const eps = videos.filter(v => (v.season ?? 1) === seasonNum);
       const countEl = document.getElementById('detail-ep-count');
-      const orderEl = document.getElementById('detail-ep-order-label');
-      if (countEl) {
-        countEl.textContent = `${eps.length} de ${allSeasonEps.length} episódio${allSeasonEps.length === 1 ? '' : 's'}`;
-      }
-      if (orderEl) {
-        orderEl.textContent = epDescending
-          ? 'Episódio: do último ao primeiro'
-          : 'Episódio: do primeiro ao último';
-      }
+      if (countEl) countEl.textContent = `${eps.length} episódio${eps.length === 1 ? '' : 's'}`;
 
       const grid = document.getElementById('detail-episodes-grid');
       if (seasonInfo.has(seasonNum) && appSettings?.services?.tmdb_episodes && !requestedSeasons.has(seasonNum)) {
@@ -4425,7 +4404,7 @@ function renderDetailsScreen(preview, meta) {
           };
           watchAction('✓', '', [ep], 'assistido');
           watchAction('✓✓', 'anteriores ', previous, 'assistidos');
-          watchAction('☷', seasonLabel + ' ', allSeasonEps, seasonNum === 0 ? 'assistidos' : 'assistida');
+          watchAction('☷', seasonLabel + ' ', eps, seasonNum === 0 ? 'assistidos' : 'assistida');
           action('▶', 'Reproduzir manualmente', play);
           dialog.showModal();
         };
@@ -4446,15 +4425,6 @@ function renderDetailsScreen(preview, meta) {
         });
       });
     };
-
-    document.getElementById('detail-ep-search')?.addEventListener('input', (e) => {
-      epSearchQuery = e.target.value || '';
-      renderSeasonEpisodes(currentSeason);
-    });
-    document.getElementById('btn-detail-ep-sort')?.addEventListener('click', () => {
-      epDescending = !epDescending;
-      renderSeasonEpisodes(currentSeason);
-    });
 
     document.getElementById('detail-season-pills').querySelectorAll('[data-season]').forEach((pill) => {
       pill.addEventListener('click', () => {
