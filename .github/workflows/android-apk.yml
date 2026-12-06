@@ -135,12 +135,13 @@ jobs:
             grep 'app_name' "$STRINGS"
           fi
           MANIFEST="gen/android/app/src/main/AndroidManifest.xml"
+          install -D android/UpdateFileProvider.java gen/android/app/src/main/java/tv/nuvio/desktop/rust/UpdateFileProvider.java
           PATHS_XML="gen/android/app/src/main/res/xml/nuvio_file_paths.xml"
           mkdir -p "$(dirname "$PATHS_XML")"
           cat > "$PATHS_XML" <<'XML'
           <?xml version="1.0" encoding="utf-8"?>
           <paths>
-              <cache-path name="nuvio_updates" path="." />
+              <cache-path name="nuvio_updates" path="updates/" />
           </paths>
           XML
           python3 - "$MANIFEST" <<'PY'
@@ -222,7 +223,7 @@ jobs:
           if "nuvio.fileprovider" not in text:
               provider = (
                   '    <provider\n'
-                  '            android:name="androidx.core.content.FileProvider"\n'
+                  '            android:name="tv.nuvio.desktop.rust.UpdateFileProvider"\n'
                   '            android:authorities="${applicationId}.nuvio.fileprovider"\n'
                   '            android:exported="false"\n'
                   '            android:grantUriPermissions="true">\n'

@@ -165,7 +165,26 @@ fn launch_installer(
             ],
         )
         .and_then(|value| value.l())
-        .map_err(|e| format!("Falha ao gerar o URI do APK: {e}"))?;
+        .map_err(|e| {
+            let detail = env.exception_occurred().ok().and_then(|exception| {
+                if exception.is_null() {
+                    return None;
+                }
+                env.exception_clear().ok()?;
+                let message = env
+                    .call_method(exception, "toString", "()Ljava/lang/String;", &[])
+                    .ok()?
+                    .l()
+                    .ok()?;
+                let message = jni::objects::JString::from(message);
+                let detail: String = env.get_string(&message).ok()?.into();
+                Some(detail)
+            });
+            format!(
+                "Falha ao gerar o URI do APK: {}",
+                detail.unwrap_or_else(|| e.to_string())
+            )
+        })?;
 
     let intent = env
         .new_object("android/content/Intent", "()V", &[])
