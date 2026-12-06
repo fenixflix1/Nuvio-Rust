@@ -11731,9 +11731,9 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
     document.getElementById('android-nav-group').hidden = false;
     choices.innerHTML = Object.entries(modes).map(([key, label]) =>
       `<button type="button" data-mode="${key}">${label}</button>`).join('');
-    const icons = [['home', 'Início'], ['search', 'Buscar'], ['library', 'Biblioteca'], ['settings', 'Perfil']];
+    const icons = [['home', 'Início'], ['search', 'Buscar'], ['library', 'Biblioteca'], ['profile', 'Perfil']];
     preview.innerHTML = icons.map(([icon, label], index) =>
-      `<button type="button" aria-label="${label}" aria-pressed="${index === 0}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-${icon}"/></svg><span>${label}</span></button>`).join('');
+      `<button type="button" aria-label="${label}" aria-pressed="${index === 3}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-${icon}"/></svg><span>${label}</span></button>`).join('');
     const refreshNav = () => {
       const mode = root.dataset.androidNav;
       root.classList.toggle('android-nav-glow', glow.checked);

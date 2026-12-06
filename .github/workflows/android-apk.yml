@@ -30,6 +30,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            Cargo.lock
+            apps/nuvio-desktop/tauri.conf.json
+            .github/workflows/android-apk.yml
 
       - name: Set up Android SDK and NDK
         uses: android-actions/setup-android@v4
