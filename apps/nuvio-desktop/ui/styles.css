@@ -8600,3 +8600,13 @@ html[data-android-nav] #desktop-sidebar.nav-collapsed .sidebar-label { display: 
 .poster-measurements { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
 #poster-size-sample { width: var(--home-poster-width); border-color: var(--border, #484848); }
 #poster-measures { white-space: pre-line; }
+
+.live-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0; }
+.live-controls label { display: grid; gap: 5px; }
+.live-controls [hidden] { display: none; }
+.live-controls input, .live-controls select, #backup-json { background: var(--surface, #202125); color: inherit; border: 1px solid #7777; border-radius: 8px; padding: 9px; }
+#backup-json { display: block; width: 100%; margin: 12px 0; }
+.live-row { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #7774; }
+.live-row img { width: 40px; height: 36px; object-fit: contain; }
+.live-row button { color: inherit; background: transparent; border: 0; padding: 12px; cursor: pointer; }
+.live-row button:first-of-type { flex: 1; text-align: left; }

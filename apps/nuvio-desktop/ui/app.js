@@ -585,6 +585,7 @@ function setTab(tab, opts = {}) {
   if (tab === 'settings' && !opts.keepSettingsDetail) {
     document.querySelector('.settings-layout')?.classList.remove('mobile-detail-open');
   }
+  if (tab === 'live') window.openLiveTv();
   if (tab === 'library') { refreshLibrary(); renderFollowingSection(); }
   if (tab === 'search') {
     renderRecentSearches();
@@ -940,9 +941,11 @@ function addonCatalogSignature(addons) {
 async function switchToProfile(idx, fromPicker) {
   if (switchingProfile) return;
   switchingProfile = true;
+  await pendingSettingsSave;
   if (libraryCollections) libraryCollections.open = false;
   clearAccountCollections();
   document.getElementById('profile-switcher-stack')?.classList.add('hidden');
+  window.resetBackupEditor?.();
   authState.active_profile_index = idx;
   if (fromPicker) {
     showView('view-app');
@@ -954,6 +957,8 @@ async function switchToProfile(idx, fromPicker) {
   if (typeof clearHomeCollections === 'function') clearHomeCollections();
   try {
     await invoke('select_profile', { profileIndex: idx });
+    applySettingsToUi(await invoke('load_settings'));
+    if (activeTabName() === 'live') window.openLiveTv();
     const homeTask = refreshHomeProgressive(false);
     const simklTask = simklLoadProfile();
     await Promise.all([
@@ -1086,6 +1091,8 @@ function renderHomeSectionsChunked(shelvesContainer, sections, gen, onHeroReady)
 }
 
 async function enterMainApp(status) {
+  window.resetBackupEditor?.();
+  applySettingsToUi(await invoke('load_settings'));
   if (libraryCollections) libraryCollections.open = false;
   clearAccountCollections();
   authState = status;
@@ -10477,11 +10484,12 @@ function applyServiceForm(s) {
 }
 
 let pendingSettingsSave = Promise.resolve();
-function persistSettingsPatch(patch) {
+function persistSettingsPatch(patch, expectedProfile = null) {
+  expectedProfile ??= 'config/' + (authState?.user_id || 'guest') + '/' + (authState?.active_profile_index || 1);
   const saved = pendingSettingsSave.then(async () => {
     const settings = await invoke('load_settings');
     Object.assign(settings, patch);
-    await invoke('save_settings', { settings });
+    await invoke('save_settings', { settings, expectedProfile });
     applySettingsToUi(settings, patch);
     return settings;
   });

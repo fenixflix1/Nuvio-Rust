@@ -5,6 +5,7 @@ mod metrics;
 mod party;
 mod services;
 mod connected;
+mod live_tv;
 mod player;
 mod video_options;
 mod player_assets;
@@ -229,6 +230,8 @@ fn default_subtitle_style() -> SubtitleStylePayload {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct DesktopSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mobile_backup: Option<serde_json::Value>,
     #[serde(default)]
     playback: video_options::PlaybackOptions,
     #[serde(default)]
@@ -368,6 +371,7 @@ struct DesktopSettings {
 impl Default for DesktopSettings {
     fn default() -> Self {
         Self {
+            mobile_backup: None,
             services: services::Services::default(),
             connected: Default::default(),
             seekr: Default::default(),
@@ -1690,16 +1694,46 @@ fn frontend_log(message: String) {
 }
 
 #[tauri::command]
+async fn save_profile_backup_file(payload: String) -> Result<bool, String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let Some(file) = rfd::AsyncFileDialog::new()
+            .add_filter("JSON", &["json"])
+            .set_file_name("nuvio-backup.json")
+            .save_file()
+            .await
+        else {
+            return Ok(false);
+        };
+        file.write(payload.as_bytes()).await.map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = payload;
+        Err("Use Copy Backup on this platform.".into())
+    }
+}
+
+#[tauri::command]
 fn load_settings(state: State<'_, AppState>) -> DesktopSettings {
     load_settings_inner(&state.kv)
 }
 
 #[tauri::command]
-fn save_settings(state: State<'_, AppState>, settings: DesktopSettings) -> Result<(), String> {
+fn save_settings(
+    state: State<'_, AppState>,
+    settings: DesktopSettings,
+    expected_profile: Option<String>,
+) -> Result<(), String> {
+    let key = profile_settings_key(&state.kv);
+    if expected_profile.is_some_and(|expected| expected != key) {
+        return Err("O perfil ativo mudou.".into());
+    }
     nuvio_core::storage::dns::configure(&settings.dns_provider, &settings.dns_custom);
     let ns = state.kv.namespace("desktop_settings");
     let json = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
-    ns.put_string("config_json", Some(&json))
+    ns.put_string(&key, Some(&json))
         .map_err(|e| e.to_string())
 }
 
@@ -3252,11 +3286,20 @@ fn save_profiles_inner(kv: &KvStore, profiles: &[NuvioProfile]) -> Result<(), St
         .map_err(|e| e.to_string())
 }
 
+fn profile_settings_key(kv: &KvStore) -> String {
+    let user = load_session_inner(kv)
+        .and_then(|session| session.user)
+        .map(|user| user.id)
+        .unwrap_or_else(|| "guest".into());
+    format!("config/{user}/{}", active_profile_idx(kv))
+}
+
 fn load_settings_inner(kv: &KvStore) -> DesktopSettings {
-    kv.namespace("desktop_settings")
-        .get_string("config_json")
+    let ns = kv.namespace("desktop_settings");
+    ns.get_string(&profile_settings_key(kv))
         .ok()
         .flatten()
+        .or_else(|| ns.get_string("config_json").ok().flatten())
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default()
 }
@@ -3656,6 +3699,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            live_tv::live_tv_document,
+            save_profile_backup_file,
             get_auth_status,
             simkl::simkl_status,
             simkl::simkl_action,
