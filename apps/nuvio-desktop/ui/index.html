@@ -19,6 +19,7 @@
 
       <div class="auth-form-pane">
         <div class="auth-server-bar">
+          <button type="button" class="auth-lang-btn" id="btn-auth-lang" title="Idioma: Português (clique para alternar)">PT</button>
           <span class="server-pill" id="auth-server-pill">api.nuvio.tv</span>
           <div class="menu-wrap">
             <button class="icon-btn" id="btn-server-menu" title="Opções de servidor">&#8942;</button>
@@ -141,7 +142,12 @@
             </div>
             <span class="sidebar-label">Biblioteca</span>
           </button>
-          <button class="sidebar-item" data-tab="live"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 4h18v14H3zm2 2v10h14V6zm3 14h8v2H8z"/></svg><span>Live TV</span></button>
+          <button class="sidebar-item" data-tab="live">
+            <div class="sidebar-icon-slot">
+              <svg viewBox="0 0 24 24" class="nav-svg" aria-hidden="true"><path fill="currentColor" d="M21 5H3c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2m0 12H3V7h18z"/></svg>
+            </div>
+            <span class="sidebar-label">Live TV</span>
+          </button>
           <button class="sidebar-item" data-tab="settings">
             <div class="sidebar-icon-slot">
               <svg viewBox="0 0 24 24" class="nav-svg" aria-hidden="true"><g id="nav-settings"><path fill="currentColor" fill-rule="evenodd" d="M14.2788,2.15224C13.9085,2 13.439,2 12.5,2C11.561,2 11.0915,2 10.7212,2.15224C10.2274,2.35523 9.83509,2.74458 9.63056,3.23463C9.53719,3.45834 9.50065,3.7185 9.48635,4.09799C9.46534,4.65568 9.17716,5.17189 8.69017,5.45093C8.20318,5.72996 7.60864,5.71954 7.11149,5.45876C6.77318,5.2813 6.52789,5.18262 6.28599,5.15102C5.75609,5.08178 5.22018,5.22429 4.79616,5.5472C4.47814,5.78938 4.24339,6.1929 3.7739,6.99993C3.30441,7.80697 3.06967,8.21048 3.01735,8.60491C2.94758,9.1308 3.09118,9.66266 3.41655,10.0835C3.56506,10.2756 3.77377,10.437 4.0977,10.639C4.57391,10.936 4.88032,11.4419 4.88029,12C4.88026,12.5581 4.57386,13.0639 4.0977,13.3608C3.77372,13.5629 3.56497,13.7244 3.41645,13.9165C3.09108,14.3373 2.94749,14.8691 3.01725,15.395C3.06957,15.7894 3.30432,16.193 3.7738,17C4.24329,17.807 4.47804,18.2106 4.79606,18.4527C5.22008,18.7756 5.75599,18.9181 6.28589,18.8489C6.52778,18.8173 6.77305,18.7186 7.11133,18.5412C7.60852,18.2804 8.2031,18.27 8.69012,18.549C9.17714,18.8281 9.46533,19.3443 9.48635,19.9021C9.50065,20.2815 9.53719,20.5417 9.63056,20.7654C9.83509,21.2554 10.2274,21.6448 10.7212,21.8478C11.0915,22 11.561,22 12.5,22C13.439,22 13.9085,22 14.2788,21.8478C14.7726,21.6448 15.1649,21.2554 15.3694,20.7654C15.4628,20.5417 15.4994,20.2815 15.5137,19.902C15.5347,19.3443 15.8228,18.8281 16.3098,18.549C16.7968,18.2699 17.3914,18.2804 17.8886,18.5412C18.2269,18.7186 18.4721,18.8172 18.714,18.8488C19.2439,18.9181 19.7798,18.7756 20.2038,18.4527C20.5219,18.2105 20.7566,17.807 21.2261,16.9999C21.6956,16.1929 21.9303,15.7894 21.9827,15.395C22.0524,14.8691 21.9088,14.3372 21.5835,13.9164C21.4349,13.7243 21.2262,13.5628 20.9022,13.3608C20.4261,13.0639 20.1197,12.558 20.1197,11.9999C20.1197,11.4418 20.4261,10.9361 20.9022,10.6392C21.2263,10.4371 21.435,10.2757 21.5836,10.0835C21.9089,9.66273 22.0525,9.13087 21.9828,8.60497C21.9304,8.21055 21.6957,7.80703 21.2262,7C20.7567,6.19297 20.522,5.78945 20.2039,5.54727C19.7799,5.22436 19.244,5.08185 18.7141,5.15109C18.4722,5.18269 18.2269,5.28136 17.8887,5.4588C17.3915,5.71959 16.7969,5.73002 16.3099,5.45096C15.8229,5.17191 15.5347,4.65566 15.5136,4.09794C15.4993,3.71848 15.4628,3.45833 15.3694,3.23463C15.1649,2.74458 14.7726,2.35523 14.2788,2.15224ZM12.5,15C14.1695,15 15.5228,13.6569 15.5228,12C15.5228,10.3431 14.1695,9 12.5,9C10.8305,9 9.47716,10.3431 9.47716,12C9.47716,13.6569 10.8305,15 12.5,15Z"/></g></svg>
@@ -360,21 +366,237 @@
         </section>
 
         <section class="tab-panel padded-page" id="tab-live">
-          <h2>Live TV</h2>
-          <form id="live-form" class="live-controls">
-            <label>Fonte <select id="live-type"><option value="url">Playlist M3U / M3U8</option><option value="file">Arquivo local</option><option value="xtream">Xtream</option></select></label>
-            <label id="live-address">URL <input id="live-url" type="url" placeholder="https://"></label>
-            <label hidden id="live-local">Playlist <input id="live-file" type="file" accept=".m3u,.m3u8"></label>
-            <label hidden id="live-login">Usuário <input id="live-user" autocomplete="off"></label>
-            <label hidden id="live-secret">Senha <input id="live-pass" type="password" autocomplete="off"></label>
-            <label>Guia XMLTV (opcional) <input id="live-guide" type="url" placeholder="https://"></label>
-            <button class="btn-secondary">Carregar canais</button>
-          </form>
-          <p id="live-status" role="status"></p>
-          <div class="live-controls"><input id="live-search" aria-label="Buscar canais" placeholder="Buscar canais">
-            <select id="live-group" aria-label="Grupo"></select>
-            <select id="live-filter" aria-label="Filtro"><option value="all">Todos os canais</option><option value="favorites">Favoritos</option><option value="recent">Recentes</option></select></div>
-          <div id="live-list"></div><button hidden class="btn-secondary" id="live-more">Mostrar mais</button>
+          <div class="live-shell">
+            <!-- MAIN LIVE TV VIEW -->
+            <div id="live-main-view">
+              <div class="live-header">
+                <div class="live-header-left">
+                  <h2 data-i18n="live.title">Live TV</h2>
+                  <span class="live-source-badge" id="live-source-badge" hidden></span>
+                </div>
+                <div class="live-header-actions">
+                  <button type="button" class="live-icon-btn" id="live-btn-settings" data-i18n-title="live.settings" data-i18n-aria="live.settings" title="Configurações do Live TV">
+                    <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.49.49 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6s3.6 1.62 3.6 3.6s-1.62 3.6-3.6 3.6"/></svg>
+                  </button>
+                  <button type="button" class="live-icon-btn" id="live-btn-guide" hidden data-i18n-title="live.guide_action" data-i18n-aria="live.guide_action" title="Guia de TV dos favoritos">
+                    <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M21 5H3c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2m0 12H3V7h18z"/></svg>
+                  </button>
+                  <button type="button" class="live-icon-btn" id="live-btn-refresh" hidden data-i18n-title="live.refresh" data-i18n-aria="live.refresh" title="Atualizar playlist">
+                    <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></svg>
+                  </button>
+                  <button type="button" class="live-icon-btn" id="live-btn-toggle-source" hidden data-i18n-title="live.edit_source" data-i18n-aria="live.edit_source" title="Editar fonte">
+                    <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M17 7h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1c0 1.43-.98 2.63-2.31 2.98l1.46 1.46C20.88 15.61 22 13.95 22 12c0-2.76-2.24-5-5-5m-1 4h-2.19l2 2H16zM2 4.27l3.11 3.11A4.99 4.99 0 0 0 2 12c0 2.76 2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1c0-1.59 1.21-2.9 2.76-3.07L8.73 11H8v2h2.73L13 15.27V17h1.73l4.01 4L20 19.74L3.27 3z"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Quick M3U source card (matches mobile home Live TV screen) -->
+              <div class="live-card live-source-card" id="live-quick-card">
+                <div class="live-card-head">
+                  <div class="live-icon-badge" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M17 7h-4v2h4c1.65 0 3 1.35 3 3s-1.35 3-3 3h-4v2h4c2.76 0 5-2.24 5-5s-2.24-5-5-5m-6 8H7c-1.65 0-3-1.35-3-3s1.35-3 3-3h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4zm-3-4h8v2H8z"/></svg>
+                  </div>
+                  <div>
+                    <h3 data-i18n="live.m3u_title">Playlist M3U</h3>
+                    <p class="live-card-desc" data-i18n="live.m3u_desc">Informe uma URL M3U para trazer seus canais ao vivo para o Nuvio.</p>
+                  </div>
+                </div>
+                <form id="live-quick-form" class="live-form-stack">
+                  <input id="live-url" class="live-input" type="url" data-i18n-placeholder="live.m3u_hint" placeholder="https://example.com/playlist.m3u" autocomplete="off" />
+                  <input id="live-guide" class="live-input" type="url" data-i18n-placeholder="live.guide_hint" placeholder="URL do guia XMLTV (opcional)" autocomplete="off" />
+                  <p class="live-error" id="live-quick-error" hidden></p>
+                  <button type="submit" class="live-primary-btn" id="live-quick-load" data-i18n="live.load">Carregar canais</button>
+                  <button type="button" class="live-outline-btn" id="live-quick-choose-file" data-i18n="live.load_file">Escolher arquivo M3U</button>
+                  <input id="live-file" type="file" accept=".m3u,.m3u8,.txt" hidden />
+                  <button type="button" class="live-danger-link" id="live-quick-disconnect" hidden data-i18n="live.disconnect">Remover playlist</button>
+                </form>
+              </div>
+
+              <!-- Last watched channel card -->
+              <div class="live-card live-recent-card" id="live-recent-card" hidden role="button" tabindex="0">
+                <div class="live-recent-logo" id="live-recent-logo">
+                  <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M21 5H3c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2m0 12H3V7h18z"/></svg>
+                </div>
+                <div class="live-recent-copy">
+                  <span class="live-recent-label" data-i18n="live.recent_title">Último canal assistido</span>
+                  <strong class="live-recent-name" id="live-recent-name"></strong>
+                  <span class="live-recent-group-row" id="live-recent-group-row" hidden>
+                    <i class="live-dot" aria-hidden="true"></i>
+                    <span id="live-recent-group"></span>
+                  </span>
+                </div>
+                <span class="live-continue-pill">
+                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
+                  <span data-i18n="live.recent_cta">Continuar</span>
+                </span>
+              </div>
+
+              <div class="live-status-row" id="live-status-row" hidden>
+                <span class="live-spinner" id="live-spinner" hidden aria-hidden="true"></span>
+                <p id="live-status" role="status"></p>
+              </div>
+
+              <!-- Channel Browser -->
+              <div id="live-browser" hidden>
+                <div class="live-toolbar">
+                  <div class="live-search-wrap">
+                    <svg class="live-search-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M4,9a5,5 0,1 1,10 0A5,5 0,0 1,4 9zm5,-7a7,7 0,1 0,4.2 12.6 0.999,0.999 0,0 0,0.093 0.107l3,3a1,1 0,0 0,1.414 -1.414l-3,-3a0.999,0.999 0,0 0,-0.107 -0.093A7,7 0,0 0,9 2z"/></svg>
+                    <input id="live-search" class="live-search-input" type="search" data-i18n-placeholder="live.search_placeholder" data-i18n-aria="live.search_placeholder" placeholder="Buscar canais" />
+                    <button type="button" class="live-search-clear" id="live-search-clear" hidden aria-label="Limpar busca">×</button>
+                  </div>
+                  <div class="live-filter-bar">
+                    <div class="live-filter-chips" id="live-filter-chips" role="group">
+                      <button type="button" class="live-chip active" data-live-filter="all" data-i18n="live.filter_all">Todos os canais</button>
+                      <button type="button" class="live-chip" data-live-filter="favorites" data-i18n="live.filter_favorites">Favoritos</button>
+                      <button type="button" class="live-chip" data-live-filter="recent" data-i18n="live.filter_recent">Recentes</button>
+                    </div>
+                    <select id="live-group" class="nuvio-chip-select live-group-select" aria-label="Grupo"></select>
+                  </div>
+                </div>
+
+                <div class="live-section-bar">
+                  <span class="live-section-title" data-i18n="live.channels_heading">Canais</span>
+                  <span class="live-section-count" id="live-count"></span>
+                </div>
+
+                <div id="live-list" class="live-grid"></div>
+                <div id="live-empty-filter" class="live-empty-box" hidden>
+                  <p id="live-empty-filter-text"></p>
+                </div>
+                <div class="live-more-wrap">
+                  <button type="button" hidden class="btn-ghost" id="live-more" data-i18n="live.show_more">Mostrar mais</button>
+                </div>
+              </div>
+
+              <!-- Empty state when disconnected & source card collapsed -->
+              <div id="live-empty-state" class="live-empty-box" hidden>
+                <div class="live-icon-badge" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M21 5H3c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2m0 12H3V7h18z"/></svg>
+                </div>
+                <h3 data-i18n="live.empty_title">Adicione sua lista de canais</h3>
+                <p class="live-card-desc" data-i18n="live.empty_desc">Informe uma URL M3U, arquivo local, Stalker Portal ou Xtream para assistir canais ao vivo no Nuvio.</p>
+                <button type="button" class="live-primary-btn" id="live-empty-open-settings" data-i18n="live.open_settings">Configurar provedor</button>
+              </div>
+            </div>
+
+            <!-- PROVIDER SETTINGS SUB-VIEW (M3U / Stalker Portal / Xtream) -->
+            <div id="live-settings-view" hidden>
+              <div class="live-sub-header">
+                <button type="button" class="circle-back-btn" id="live-settings-back" data-i18n-title="Voltar" title="Voltar">
+                  <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.41 7.41L14 6l-6 6l6 6l1.41-1.41L10.83 12z"/></svg>
+                </button>
+                <h2 data-i18n="live.provider_settings_title">Configurações do provedor de Live TV</h2>
+              </div>
+
+              <div class="live-provider-tabs" id="live-provider-tabs" role="tablist">
+                <button type="button" class="live-provider-tab active" data-live-provider="m3u" role="tab" aria-selected="true" data-i18n="live.source_m3u">M3U</button>
+                <button type="button" class="live-provider-tab" data-live-provider="stalker" role="tab" aria-selected="false" data-i18n="live.source_stalker">Stalker Portal</button>
+                <button type="button" class="live-provider-tab" data-live-provider="xtream" role="tab" aria-selected="false" data-i18n="live.source_xtream">Xtream</button>
+              </div>
+
+              <div class="live-settings-card-wrap">
+                <!-- M3U Panel -->
+                <div class="live-card live-source-card" id="live-panel-m3u">
+                  <div class="live-card-head">
+                    <div class="live-icon-badge" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M17 7h-4v2h4c1.65 0 3 1.35 3 3s-1.35 3-3 3h-4v2h4c2.76 0 5-2.24 5-5s-2.24-5-5-5m-6 8H7c-1.65 0-3-1.35-3-3s1.35-3 3-3h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4zm-3-4h8v2H8z"/></svg>
+                    </div>
+                    <div>
+                      <h3 data-i18n="live.m3u_title">Playlist M3U</h3>
+                      <p class="live-card-desc" data-i18n="live.m3u_desc">Informe uma URL M3U para trazer seus canais ao vivo para o Nuvio.</p>
+                    </div>
+                  </div>
+                  <form id="live-m3u-settings-form" class="live-form-stack">
+                    <input id="live-settings-m3u-url" class="live-input" type="url" data-i18n-placeholder="live.m3u_hint" placeholder="https://example.com/playlist.m3u" autocomplete="off" />
+                    <input id="live-settings-m3u-guide" class="live-input" type="url" data-i18n-placeholder="live.guide_hint" placeholder="URL do guia XMLTV (opcional)" autocomplete="off" />
+                    <p class="live-error" id="live-settings-m3u-error" hidden></p>
+                    <button type="submit" class="live-primary-btn" id="live-settings-m3u-load" data-i18n="live.load">Carregar canais</button>
+                    <button type="button" class="live-outline-btn" id="live-settings-m3u-file" data-i18n="live.load_file">Escolher arquivo M3U</button>
+                    <button type="button" class="live-danger-link" id="live-settings-m3u-disconnect" hidden data-i18n="live.disconnect">Remover playlist</button>
+                  </form>
+                </div>
+
+                <!-- Stalker Portal Panel -->
+                <div class="live-card live-source-card" id="live-panel-stalker" hidden>
+                  <div class="live-card-head">
+                    <div class="live-icon-badge" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.49.49 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6s3.6 1.62 3.6 3.6s-1.62 3.6-3.6 3.6"/></svg>
+                    </div>
+                    <div>
+                      <h3 data-i18n="live.source_stalker">Stalker Portal</h3>
+                      <p class="live-card-desc" data-i18n="live.stalker_desc">Conecte provedores que usam middleware Stalker. URL do portal e endereço MAC são obrigatórios.</p>
+                    </div>
+                  </div>
+                  <form id="live-stalker-form" class="live-form-stack">
+                    <input id="live-stalker-url" class="live-input" type="url" data-i18n-placeholder="live.stalker_portal_hint" placeholder="URL do portal, ex: http://example.com/stalker_portal" autocomplete="off" />
+                    <input id="live-stalker-mac" class="live-input" type="text" data-i18n-placeholder="live.stalker_mac_hint" placeholder="Endereço MAC, ex: 00:1A:79:12:34:56" autocomplete="off" />
+                    <input id="live-stalker-user" class="live-input" type="text" data-i18n-placeholder="live.stalker_user_hint" placeholder="Usuário (opcional)" autocomplete="off" />
+                    <input id="live-stalker-pass" class="live-input" type="password" data-i18n-placeholder="live.stalker_pass_hint" placeholder="Senha (opcional)" autocomplete="off" />
+                    <input id="live-stalker-guide" class="live-input" type="url" data-i18n-placeholder="live.guide_hint" placeholder="URL do guia XMLTV (opcional)" autocomplete="off" />
+                    <p class="live-error" id="live-stalker-error" hidden></p>
+                    <button type="submit" class="live-primary-btn" id="live-stalker-load" data-i18n="live.load">Carregar canais</button>
+                    <button type="button" class="live-danger-link" id="live-stalker-disconnect" hidden data-i18n="live.disconnect">Remover playlist</button>
+                  </form>
+                </div>
+
+                <!-- Xtream Panel -->
+                <div class="live-card live-source-card" id="live-panel-xtream" hidden>
+                  <div class="live-card-head">
+                    <div class="live-icon-badge" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M21 5H3c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2m0 12H3V7h18z"/></svg>
+                    </div>
+                    <div>
+                      <h3 data-i18n="live.source_xtream">Xtream</h3>
+                      <p class="live-card-desc" data-i18n="live.xtream_desc">Use URL do servidor, usuário e senha quando seu provedor IPTV não oferecer M3U.</p>
+                    </div>
+                  </div>
+                  <form id="live-xtream-form" class="live-form-stack">
+                    <input id="live-xtream-url" class="live-input" type="url" data-i18n-placeholder="live.xtream_server_hint" placeholder="URL do servidor (ex: http://servidor.com)" autocomplete="off" />
+                    <input id="live-xtream-user" class="live-input" type="text" data-i18n-placeholder="live.xtream_user_hint" placeholder="Usuário" autocomplete="off" />
+                    <input id="live-xtream-pass" class="live-input" type="password" data-i18n-placeholder="live.xtream_pass_hint" placeholder="Senha" autocomplete="off" />
+                    <input id="live-xtream-guide" class="live-input" type="url" data-i18n-placeholder="live.guide_hint" placeholder="URL do guia XMLTV (opcional)" autocomplete="off" />
+                    <p class="live-error" id="live-xtream-error" hidden></p>
+                    <button type="submit" class="live-primary-btn" id="live-xtream-load" data-i18n="live.load">Carregar canais</button>
+                    <button type="button" class="live-danger-link" id="live-xtream-disconnect" hidden data-i18n="live.disconnect">Remover playlist</button>
+                  </form>
+                </div>
+              </div>
+            </div>
+
+            <!-- FAVORITES TV GUIDE SUB-VIEW -->
+            <div id="live-guide-view" hidden>
+              <div class="live-sub-header">
+                <button type="button" class="circle-back-btn" id="live-guide-back" data-i18n-title="Voltar" title="Voltar">
+                  <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.41 7.41L14 6l-6 6l6 6l1.41-1.41L10.83 12z"/></svg>
+                </button>
+                <h2 data-i18n="live.guide_title">Guia de TV dos favoritos</h2>
+              </div>
+
+              <div class="live-guide-controls">
+                <div>
+                  <div class="live-guide-window" id="live-guide-window-label"></div>
+                  <div class="live-card-desc" id="live-guide-fav-count"></div>
+                </div>
+                <div class="live-guide-nav">
+                  <button type="button" class="live-icon-btn" id="live-guide-earlier" data-i18n-title="live.guide_earlier" title="Guia anterior">‹</button>
+                  <button type="button" class="live-chip" id="live-guide-now" data-i18n="live.guide_now">Agora</button>
+                  <button type="button" class="live-icon-btn" id="live-guide-later" data-i18n-title="live.guide_later" title="Guia posterior">›</button>
+                </div>
+              </div>
+
+              <div id="live-guide-loading" class="live-status-row" hidden>
+                <span class="live-spinner" aria-hidden="true"></span>
+                <span data-i18n="live.guide_loading">Carregando guia XMLTV…</span>
+              </div>
+
+              <div id="live-guide-empty" class="live-empty-box" hidden>
+                <h3 data-i18n="live.guide_no_fav_title">Ainda não há canais favoritos</h3>
+                <p class="live-card-desc" data-i18n="live.guide_no_fav_body">Marque canais como favoritos na Live TV e a programação deles aparecerá aqui.</p>
+              </div>
+
+              <div id="live-guide-timeline" class="live-guide-timeline"></div>
+            </div>
+          </div>
         </section>
         <!-- SETTINGS TAB (SettingsScreen.kt Hierarchy) -->
         <section class="tab-panel padded-page" id="tab-settings">
@@ -491,6 +713,18 @@
               <div class="settings-section" id="sec-appearance">
                 <div class="nv-screen-title"><h2>Aparência &amp; tema</h2></div>
                 <div class="nv-group">
+                  <div class="nv-group-label" data-i18n="settings.appearance.language_section">Idioma</div>
+                  <div class="nv-sheet">
+                    <label class="nv-row">
+                      <span class="nv-copy"><span class="nv-title" data-i18n="settings.appearance.app_language">Idioma do aplicativo</span><span class="nv-desc" data-i18n="settings.appearance.app_language_desc">Alterne o idioma de toda a interface entre Português e Inglês.</span></span>
+                      <select class="nv-value" id="set-app-language">
+                        <option value="pt">Português</option>
+                        <option value="en">English</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+                <div class="nv-group">
                   <div class="nv-group-label">Tela</div>
                   <div class="nv-sheet">
                     <label class="nv-row">
@@ -543,6 +777,18 @@
                     <label class="nv-row"><span class="nv-copy"><span class="nv-title">Brilho de vidro</span><span class="nv-desc">Adiciona uma luz suave ao redor da barra flutuante.</span></span><span class="nuvio-switch"><input id="android-nav-glow" type="checkbox"><span class="nuvio-switch-track"></span></span></label>
                     <form method="dialog"><button class="android-nav-done">Concluído</button></form>
                   </dialog>
+                </div>
+                <div class="nv-group">
+                  <div class="nv-group-label" data-i18n="live.title">Live TV</div>
+                  <div class="nv-sheet">
+                    <label class="nv-row">
+                      <span class="nv-copy">
+                        <span class="nv-title" data-i18n="settings.layout.show_live_tv">Mostrar Live TV</span>
+                        <span class="nv-desc" data-i18n="settings.layout.show_live_tv_desc">Desative para ocultar a aba Live TV do menu de navegação.</span>
+                      </span>
+                      <span class="nuvio-switch"><input type="checkbox" id="set-live-tv-enabled" checked /><span class="nuvio-switch-track"></span></span>
+                    </label>
+                  </div>
                 </div>
                 <div class="nv-group">
                   <div class="nv-group-label">Navegação desktop</div>
@@ -1772,6 +2018,7 @@
 
   <div id="toast-host" class="toast-host"></div>
 
+  <script src="i18n.js"></script>
   <script src="subtitle-sync.js"></script>
   <script src="metadata.js"></script>
   <script src="detail-layout.js"></script>

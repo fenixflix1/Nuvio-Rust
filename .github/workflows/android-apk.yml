@@ -149,6 +149,18 @@ jobs:
               <cache-path name="nuvio_updates" path="updates/" />
           </paths>
           XML
+          PROGUARD="gen/android/app/proguard-rules.pro"
+          cat >> "$PROGUARD" <<'PRO'
+
+          # Keep FileProvider static URI helpers called via JNI from Rust (android_apk.rs)
+          -keep class androidx.core.content.FileProvider {
+              public static android.net.Uri getUriForFile(android.content.Context, java.lang.String, java.io.File);
+          }
+          -keep class tv.nuvio.desktop.rust.UpdateFileProvider {
+              public static android.net.Uri getApkUri(android.content.Context, java.lang.String, java.io.File);
+              public static android.net.Uri getUriForFile(android.content.Context, java.lang.String, java.io.File);
+          }
+          PRO
           python3 - "$MANIFEST" <<'PY'
           import os, re, sys
 
@@ -252,6 +264,7 @@ jobs:
           grep -q 'screenOrientation="unspecified"' "$MANIFEST"
           grep -q "supportsPictureInPicture" "$MANIFEST"
           grep -q "configChanges" "$MANIFEST"
+          grep -q "UpdateFileProvider" "$PROGUARD"
           test -s "$PATHS_XML"
 
       - name: Build Universal Android APK

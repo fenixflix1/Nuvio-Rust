@@ -1,8 +1,11 @@
 use flate2::read::GzDecoder;
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, USER_AGENT};
+use std::collections::HashMap;
 use std::io::Read;
 use std::time::Duration;
 
 const LIMIT: usize = 32 * 1024 * 1024;
+const DEFAULT_UA: &str = "VLC/3.0.0 LibVLC/3.0.0";
 
 #[derive(serde::Serialize)]
 pub struct LiveDocument {
@@ -11,14 +14,34 @@ pub struct LiveDocument {
 }
 
 #[tauri::command]
-pub async fn live_tv_document(url: String) -> Result<LiveDocument, String> {
+pub async fn live_tv_document(
+    url: String,
+    headers: Option<HashMap<String, String>>,
+) -> Result<LiveDocument, String> {
     let url = url::Url::parse(&url).map_err(|_| "Invalid provider URL.")?;
     if !matches!(url.scheme(), "http" | "https") {
         return Err("Use an HTTP or HTTPS URL.".into());
     }
+    let mut header_map = HeaderMap::new();
+    header_map.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_UA));
+    if let Some(custom_headers) = headers {
+        for (k, v) in custom_headers {
+            let k_trim = k.trim();
+            let v_trim = v.trim();
+            if k_trim.is_empty() || v_trim.contains(['\r', '\n']) {
+                continue;
+            }
+            if let (Ok(name), Ok(val)) = (
+                HeaderName::from_bytes(k_trim.as_bytes()),
+                HeaderValue::from_str(v_trim),
+            ) {
+                header_map.insert(name, val);
+            }
+        }
+    }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(45))
-        .user_agent("VLC/3.0.0 LibVLC/3.0.0")
+        .default_headers(header_map)
         .build()
         .map_err(|_| "Could not initialize provider connection.")?;
     let mut response = client

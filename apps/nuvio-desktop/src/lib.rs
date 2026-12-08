@@ -122,6 +122,9 @@ fn default_episode_card_style() -> String {
 fn default_library_style() -> String {
     "mobile".to_string()
 }
+fn default_app_language() -> String {
+    "pt".to_string()
+}
 
 /// Junta o idioma preferido e o secundário numa única lista de prioridade do mpv.
 fn join_lang_prefs(primary: &str, secondary: &str) -> String {
@@ -244,6 +247,8 @@ struct DesktopSettings {
     tmdb_api_key: String,
     #[serde(default)]
     theme: String,
+    #[serde(default = "default_app_language")]
+    app_language: String,
     #[serde(default)]
     amoled_black: bool,
     #[serde(default)]
@@ -256,6 +261,8 @@ struct DesktopSettings {
     nav_mode: String,
     #[serde(default = "default_true_val")]
     show_hero: bool,
+    #[serde(default = "default_true_val")]
+    live_tv_enabled: bool,
     /// Catálogos ocultos na Home (chave `addon_id:tipo:id_catalogo`).
     #[serde(default)]
     home_hidden_sections: Vec<String>,
@@ -378,12 +385,14 @@ impl Default for DesktopSettings {
             playback: video_options::PlaybackOptions::default(),
             tmdb_api_key: String::new(),
             theme: "white".to_string(),
+            app_language: default_app_language(),
             amoled_black: false,
             mpv_path: String::new(),
             custom_theme_colors: default_custom_colors(),
             nav_style: default_nav_style(),
             nav_mode: default_nav_mode(),
             show_hero: true,
+            live_tv_enabled: true,
             home_hidden_sections: Vec::new(),
             home_section_order: Vec::new(),
             home_hero_source: String::new(),

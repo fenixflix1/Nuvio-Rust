@@ -141,50 +141,26 @@ fn launch_installer(
         .call_method(context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])
         .and_then(|v| v.l())
         .map_err(|e| format!("Falha ao acessar as classes do aplicativo: {e}"))?;
-    let name = env
-        .new_string("androidx.core.content.FileProvider")
-        .map_err(|e| e.to_string())?;
-    let provider = env
-        .call_method(
+    let uri = call_file_provider_uri(
+        env,
+        &loader,
+        "tv.nuvio.desktop.rust.UpdateFileProvider",
+        "getApkUri",
+        context,
+        &authority,
+        &file,
+    )
+    .or_else(|_| {
+        call_file_provider_uri(
+            env,
             &loader,
-            "loadClass",
-            "(Ljava/lang/String;)Ljava/lang/Class;",
-            &[JValue::Object(&name)],
-        )
-        .and_then(|v| v.l())
-        .map_err(|e| format!("Falha ao localizar FileProvider: {e}"))?;
-    let uri = env
-        .call_static_method(
-            jni::objects::JClass::from(provider),
+            "androidx.core.content.FileProvider",
             "getUriForFile",
-            "(Landroid/content/Context;Ljava/lang/String;Ljava/io/File;)Landroid/net/Uri;",
-            &[
-                JValue::Object(context),
-                JValue::Object(&authority),
-                JValue::Object(&file),
-            ],
+            context,
+            &authority,
+            &file,
         )
-        .and_then(|value| value.l())
-        .map_err(|e| {
-            let detail = env.exception_occurred().ok().and_then(|exception| {
-                if exception.is_null() {
-                    return None;
-                }
-                env.exception_clear().ok()?;
-                let message = env
-                    .call_method(exception, "toString", "()Ljava/lang/String;", &[])
-                    .ok()?
-                    .l()
-                    .ok()?;
-                let message = jni::objects::JString::from(message);
-                let detail: String = env.get_string(&message).ok()?.into();
-                Some(detail)
-            });
-            format!(
-                "Falha ao gerar o URI do APK: {}",
-                detail.unwrap_or_else(|| e.to_string())
-            )
-        })?;
+    })?;
 
     let intent = env
         .new_object("android/content/Intent", "()V", &[])
@@ -227,4 +203,66 @@ fn launch_installer(
     .map_err(|e| format!("Falha ao abrir o instalador do Android: {e}"))?;
 
     Ok(())
+}
+
+fn call_file_provider_uri<'local>(
+    env: &mut jni::JNIEnv<'local>,
+    loader: &jni::objects::JObject<'_>,
+    class_name: &str,
+    method_name: &str,
+    context: &jni::objects::JObject<'_>,
+    authority: &jni::objects::JString<'_>,
+    file: &jni::objects::JObject<'_>,
+) -> Result<jni::objects::JObject<'local>, String> {
+    use jni::objects::JValue;
+
+    let name = env.new_string(class_name).map_err(|e| e.to_string())?;
+    let provider = env
+        .call_method(
+            loader,
+            "loadClass",
+            "(Ljava/lang/String;)Ljava/lang/Class;",
+            &[JValue::Object(&name)],
+        )
+        .and_then(|v| v.l())
+        .map_err(|e| {
+            let detail = take_jni_exception_detail(env);
+            format!(
+                "Falha ao localizar {class_name}: {}",
+                detail.unwrap_or_else(|| e.to_string())
+            )
+        })?;
+    env.call_static_method(
+        jni::objects::JClass::from(provider),
+        method_name,
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/io/File;)Landroid/net/Uri;",
+        &[
+            JValue::Object(context),
+            JValue::Object(authority),
+            JValue::Object(file),
+        ],
+    )
+    .and_then(|value| value.l())
+    .map_err(|e| {
+        let detail = take_jni_exception_detail(env);
+        format!(
+            "Falha ao gerar o URI do APK: {}",
+            detail.unwrap_or_else(|| e.to_string())
+        )
+    })
+}
+
+fn take_jni_exception_detail(env: &mut jni::JNIEnv<'_>) -> Option<String> {
+    let exception = env.exception_occurred().ok()?;
+    if exception.is_null() {
+        return None;
+    }
+    env.exception_clear().ok()?;
+    let message = env
+        .call_method(exception, "toString", "()Ljava/lang/String;", &[])
+        .ok()?
+        .l()
+        .ok()?;
+    let message = jni::objects::JString::from(message);
+    env.get_string(&message).ok().map(Into::into)
 }

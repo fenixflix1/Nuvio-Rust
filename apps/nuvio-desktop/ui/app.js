@@ -537,6 +537,9 @@ function snapshotMetaPreview(meta) {
 }
 
 function setTab(tab, opts = {}) {
+  if (tab === 'live' && appSettings?.live_tv_enabled === false) {
+    tab = 'home';
+  }
   const cur = activeTabName();
   if (opts.resetHistory) {
     navHistory.length = 0;
@@ -10371,6 +10374,11 @@ function applySettingsToUi(s, patch = null) {
   document.body.classList.toggle('amoled', !!s.amoled_black);
   document.getElementById('toggle-amoled').checked = !!s.amoled_black;
 
+  const appLangSel = document.getElementById('set-app-language');
+  const nextLang = s.app_language === 'en' ? 'en' : 'pt';
+  if (appLangSel && appLangSel.value !== nextLang) appLangSel.value = nextLang;
+  if (window.nuvioI18n && window.nuvioI18n.getLang() !== nextLang) window.nuvioI18n.setLang(nextLang);
+
   const colors = s.custom_theme_colors || ['#FFFFFF', '#B8BEC5', '#6E7178'];
   document.getElementById('custom-color-0').value = colors[0] || '#FFFFFF';
   document.getElementById('custom-color-1').value = colors[1] || '#B8BEC5';
@@ -10394,6 +10402,7 @@ function applySettingsToUi(s, patch = null) {
   const libStyleEl = document.getElementById('set-library-style');
   if (libStyleEl) libStyleEl.value = s.library_style || 'mobile';
   syncLibraryStyleUi();
+  syncLiveTvVisibility(s.live_tv_enabled);
   document.getElementById('set-show-hero').checked = s.show_hero !== false;
   document.getElementById('set-hover-preview').checked = s.hover_preview_enabled !== false;
   document.getElementById('set-blur-episodes').checked = !!s.blur_unwatched_episodes;
@@ -10523,6 +10532,21 @@ document.getElementById('toggle-amoled').addEventListener('change', (e) => {
   persistSettingsPatch({ amoled_black: e.target.checked });
 });
 
+document.getElementById('set-app-language')?.addEventListener('change', (e) => {
+  const lang = e.target.value === 'en' ? 'en' : 'pt';
+  if (window.nuvioI18n) window.nuvioI18n.setLang(lang);
+  persistSettingsPatch({ app_language: lang });
+});
+
+document.getElementById('btn-auth-lang')?.addEventListener('click', () => {
+  const cur = window.nuvioI18n?.getLang() || 'pt';
+  const next = cur === 'en' ? 'pt' : 'en';
+  if (window.nuvioI18n) window.nuvioI18n.setLang(next);
+  if (authState?.signed_in || authState?.is_guest) {
+    persistSettingsPatch({ app_language: next }).catch(() => {});
+  }
+});
+
 function renderThemeSwatches(currentTheme) {
   const wrap = document.getElementById('theme-swatches');
   wrap.innerHTML = THEMES.map((t) => `
@@ -10549,10 +10573,21 @@ document.getElementById('btn-apply-custom-theme').addEventListener('click', () =
   showToast('Tema customizado aplicado.');
 });
 
+function syncLiveTvVisibility(enabled) {
+  const show = enabled !== false;
+  document.body.classList.toggle('hide-live-tv', !show);
+  const toggle = document.getElementById('set-live-tv-enabled');
+  if (toggle) toggle.checked = show;
+  if (!show && activeTabName() === 'live') {
+    setTab('home', { resetHistory: true });
+  }
+}
+
 [
   ['set-nav-style', 'nav_style', 'value'],
   ['set-nav-mode', 'nav_mode', 'value'],
   ['set-library-style', 'library_style', 'value'],
+  ['set-live-tv-enabled', 'live_tv_enabled', 'checked'],
   ['set-show-hero', 'show_hero', 'checked'],
   ['set-hover-preview', 'hover_preview_enabled', 'checked'],
   ['set-blur-episodes', 'blur_unwatched_episodes', 'checked'],
@@ -10562,6 +10597,7 @@ document.getElementById('btn-apply-custom-theme').addEventListener('click', () =
   ['set-streams-bg-mode', 'streams_bg_mode', 'value'],
 ].forEach(([elId, key, prop]) => {
   document.getElementById(elId)?.addEventListener('change', async (e) => {
+    if (key === 'live_tv_enabled') syncLiveTvVisibility(e.target.checked);
     await persistSettingsPatch({ [key]: e.target[prop] });
     if (key === 'show_hero') renderHero();
     if (key === 'blur_unwatched_episodes') renderContinueWatchingRow();
@@ -11466,12 +11502,14 @@ function upgradeNuvioChipSelect(selectEl) {
   wrap.append(trigger);
   document.body.append(menu);
 
-  const sync = () => {
+  const sync = (forceMenu = false) => {
     const opts = Array.from(selectEl.options || []);
     const selected = opts.find((o) => o.value === selectEl.value) || opts[0];
-    labelSpan.textContent = selected ? selected.textContent : '';
+    const nextLabel = selected ? selected.textContent : '';
+    if (labelSpan.textContent !== nextLabel) labelSpan.textContent = nextLabel;
     trigger.disabled = !!selectEl.disabled || opts.length === 0;
     wrap.classList.toggle('hidden', selectEl.classList.contains('hidden'));
+    if (!forceMenu && menu.classList.contains('hidden')) return;
     menu.innerHTML = opts.map((opt) => {
       const isSel = opt.value === selectEl.value;
       return `
@@ -11499,8 +11537,11 @@ function upgradeNuvioChipSelect(selectEl) {
       configurable: true,
       get() { return valueDesc.get.call(this); },
       set(val) {
+        const prev = valueDesc.get.call(this);
         valueDesc.set.call(this, val);
-        sync();
+        if (prev !== valueDesc.get.call(this) || !menu.classList.contains('hidden')) {
+          sync(false);
+        }
       },
     });
   }
@@ -11514,7 +11555,7 @@ function upgradeNuvioChipSelect(selectEl) {
       return;
     }
     closeNuvioDropdown();
-    sync();
+    sync(true);
     menu.classList.remove('hidden');
     wrap.classList.add('is-open');
     trigger.setAttribute('aria-expanded', 'true');
@@ -11522,10 +11563,12 @@ function upgradeNuvioChipSelect(selectEl) {
     openNuvioDropdownState = { selectEl, wrap, trigger, menu };
   });
 
-  selectEl.addEventListener('change', sync);
-  const observer = new MutationObserver(sync);
+  const syncClosed = () => sync(false);
+  selectEl.addEventListener('change', syncClosed);
+  selectEl.addEventListener('nv-i18n-sync', syncClosed);
+  const observer = new MutationObserver(syncClosed);
   observer.observe(selectEl, { childList: true, attributes: true, attributeFilter: ['disabled', 'class'] });
-  sync();
+  sync(false);
 }
 
 function initNuvioChipDropdowns() {
@@ -11734,6 +11777,21 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
     const preview = document.getElementById('android-nav-preview');
     const choices = document.getElementById('android-nav-modes');
     const glow = document.getElementById('android-nav-glow');
+    const summaryEl = document.getElementById('android-nav-summary');
+
+    // Hide desktop-only navigation rows once at init (avoids document-wide :has() recalcs on mode/glow toggle)
+    const navStyleRow = document.getElementById('set-nav-style')?.closest('.nv-row');
+    const navModeRow = document.getElementById('set-nav-mode')?.closest('.nv-row');
+    const navGroupLabel = navStyleRow?.closest('.nv-group')?.querySelector('.nv-group-label');
+    navStyleRow?.classList.add('android-nav-desktop-hidden');
+    navModeRow?.classList.add('android-nav-desktop-hidden');
+    navGroupLabel?.classList.add('android-nav-desktop-hidden');
+
+    // Keep <dialog> directly under <body> so Android WebView top-layer scrolling/tap events never trap it
+    if (sheet && sheet.parentElement !== document.body) {
+      document.body.append(sheet);
+    }
+
     root.dataset.androidNav = Object.hasOwn(modes, savedMode) ? savedMode : 'compact';
     glow.checked = localStorage.getItem('android-nav-glow') === 'true';
     document.getElementById('android-nav-group').hidden = false;
@@ -11745,16 +11803,24 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
     const refreshNav = () => {
       const mode = root.dataset.androidNav;
       root.classList.toggle('android-nav-glow', glow.checked);
-      document.getElementById('android-nav-summary').textContent =
-        modes[mode] + ' · Brilho ' + (glow.checked ? 'ativado' : 'desativado');
-      for (const button of choices.children) button.setAttribute('aria-pressed', button.dataset.mode === mode);
+      const nextSummary = modes[mode] + ' · Brilho ' + (glow.checked ? 'ativado' : 'desativado');
+      if (summaryEl && summaryEl.textContent !== nextSummary) {
+        summaryEl.textContent = nextSummary;
+      }
+      for (const button of choices.children) {
+        const pressed = String(button.dataset.mode === mode);
+        if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
+      }
       setNavCollapsed(mode === 'compact');
       preview.classList.toggle('compact', mode === 'compact');
     };
     choices.onclick = event => {
-      if (!event.target.dataset.mode) return;
-      root.dataset.androidNav = event.target.dataset.mode;
-      localStorage.setItem('android-nav-mode', root.dataset.androidNav);
+      const btn = event.target.closest('button[data-mode]');
+      if (!btn) return;
+      const nextMode = btn.dataset.mode;
+      if (root.dataset.androidNav === nextMode) return;
+      root.dataset.androidNav = nextMode;
+      localStorage.setItem('android-nav-mode', nextMode);
       refreshNav();
     };
     glow.onchange = () => {
@@ -11764,10 +11830,20 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
     preview.onclick = event => {
       const selected = event.target.closest('button');
       if (!selected) return;
-      for (const button of preview.children) button.setAttribute('aria-pressed', button === selected);
+      for (const button of preview.children) button.setAttribute('aria-pressed', String(button === selected));
       if (root.dataset.androidNav === 'adaptive') preview.classList.toggle('compact');
     };
-    document.getElementById('android-nav-open').onclick = () => sheet.showModal();
+    sheet?.addEventListener('click', (event) => {
+      if (event.target === sheet && sheet.open) sheet.close();
+    });
+    sheet?.addEventListener('close', () => {
+      document.body.classList.remove('android-nav-sheet-open');
+    });
+    document.getElementById('android-nav-open').onclick = () => {
+      if (!sheet || sheet.open) return;
+      document.body.classList.add('android-nav-sheet-open');
+      sheet.showModal();
+    };
     refreshNav();
   }
 
