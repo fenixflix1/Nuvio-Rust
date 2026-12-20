@@ -494,6 +494,7 @@ pub struct LinuxOverlayShared {
     pub loading: AtomicBool,
     pub paused: AtomicBool,
     pub mpv_alive: AtomicBool,
+    pub overlay_active: AtomicBool,
 }
 
 impl LinuxOverlayShared {
@@ -504,6 +505,7 @@ impl LinuxOverlayShared {
             loading: AtomicBool::new(true),
             paused: AtomicBool::new(false),
             mpv_alive: AtomicBool::new(true),
+            overlay_active: AtomicBool::new(true),
         })
     }
 
@@ -554,7 +556,6 @@ struct OverlayImpl {
     snap_cooldown: AtomicU32,
     snap_still: AtomicU32,
     snap_skip: AtomicU32,
-    overlay_active: AtomicBool,
     overlay_pushed: AtomicBool,
     fade_ticks: AtomicU32,
     toast_ticks: AtomicU32,
@@ -569,7 +570,7 @@ struct OverlayImpl {
 
     pending_controls_json: Mutex<Option<String>>,
     last_update_js: Mutex<String>,
-    pending_js_queue: Mutex<Vec<String>>,
+    pending_update: Mutex<Option<String>>,
     last_root_x: c_int,
     last_root_y: c_int,
     last_ptr_x: c_int,
@@ -620,7 +621,6 @@ impl LinuxOverlayHandle {
             snap_cooldown: AtomicU32::new(0),
             snap_still: AtomicU32::new(0),
             snap_skip: AtomicU32::new(0),
-            overlay_active: AtomicBool::new(true),
             overlay_pushed: AtomicBool::new(false),
             fade_ticks: AtomicU32::new(0),
             toast_ticks: AtomicU32::new(0),
@@ -634,7 +634,7 @@ impl LinuxOverlayHandle {
             overlay_async_at: AtomicI64::new(0),
             pending_controls_json: Mutex::new(initial_controls_json),
             last_update_js: Mutex::new(String::new()),
-            pending_js_queue: Mutex::new(Vec::new()),
+            pending_update: Mutex::new(None),
             last_root_x: i32::MIN,
             last_root_y: i32::MIN,
             last_ptr_x: -1,
@@ -674,7 +674,10 @@ impl LinuxOverlayHandle {
             }
             *last = update_js.clone();
             drop(last);
-            ov.pending_js_queue.lock().expect("js queue").push(update_js);
+            // Only the latest complete snapshot matters if GTK is busy.
+            if ov.pending_update.lock().expect("pending update").replace(update_js).is_some() {
+                return;
+            }
             unsafe {
                 (apis.g_idle_add)(idle_flush_js, self.raw_ptr as *mut c_void);
             }
@@ -1052,7 +1055,7 @@ unsafe extern "C" fn idle_apply_controls(data: *mut c_void) -> c_int {
     unsafe {
         let visible = json_flag(&json, "controlsVisible", true);
         set_cursor_hidden(ov, !visible);
-        ov.overlay_active.store(visible, Ordering::Relaxed);
+        ov.shared.overlay_active.store(visible, Ordering::Relaxed);
         if !visible {
             ov.fade_ticks.store(18, Ordering::Relaxed);
         }
@@ -1073,12 +1076,9 @@ unsafe extern "C" fn idle_flush_js(data: *mut c_void) -> c_int {
         return 0;
     }
     let ov = unsafe { &*(raw as *const OverlayImpl) };
-    let scripts: Vec<String> = {
-        let mut q = ov.pending_js_queue.lock().expect("js queue");
-        std::mem::take(&mut *q)
-    };
-    for s in scripts {
-        unsafe { eval_on_gtk(ov, &s) };
+    let update = ov.pending_update.lock().expect("pending update").take();
+    if let Some(script) = update {
+        unsafe { eval_on_gtk(ov, &script) };
     }
     ov.dirty_seq.fetch_add(1, Ordering::Relaxed);
     0
@@ -1288,13 +1288,13 @@ unsafe extern "C" fn on_player_message(_ucm: *mut c_void, js: *mut c_void, data:
             ov.last_update_js.lock().expect("last js").clear();
 
             if ty == "hideChrome" {
-                ov.overlay_active.store(false, Ordering::Relaxed);
+                ov.shared.overlay_active.store(false, Ordering::Relaxed);
                 ov.fade_ticks.store(18, Ordering::Relaxed);
                 set_cursor_hidden(ov, true);
             } else if ty.starts_with("keyboard") {
                 ov.toast_ticks.store(55, Ordering::Relaxed);
             } else {
-                ov.overlay_active.store(true, Ordering::Relaxed);
+                ov.shared.overlay_active.store(true, Ordering::Relaxed);
                 ov.fade_ticks.store(0, Ordering::Relaxed);
                 set_cursor_hidden(ov, false);
             }
@@ -1473,7 +1473,7 @@ unsafe extern "C" fn composite_tick(data: *mut c_void) -> c_int {
         }
         let active = ov.shared.loading.load(Ordering::Relaxed)
             || ov.shared.paused.load(Ordering::Relaxed)
-            || ov.overlay_active.load(Ordering::Relaxed)
+            || ov.shared.overlay_active.load(Ordering::Relaxed)
             || ov.fade_ticks.load(Ordering::Relaxed) > 0
             || ov.toast_ticks.load(Ordering::Relaxed) > 0
             || ov.skip_shown.load(Ordering::Relaxed)
@@ -1603,8 +1603,8 @@ unsafe extern "C" fn composite_tick(data: *mut c_void) -> c_int {
                 let had_prev = ov.last_ptr_x >= 0;
                 ov.last_ptr_x = q_wx;
                 ov.last_ptr_y = q_wy;
-                if had_prev && !ov.overlay_active.load(Ordering::Relaxed) {
-                    ov.overlay_active.store(true, Ordering::Relaxed);
+                if had_prev && !ov.shared.overlay_active.load(Ordering::Relaxed) {
+                    ov.shared.overlay_active.store(true, Ordering::Relaxed);
                     ov.fade_ticks.store(0, Ordering::Relaxed);
                     set_cursor_hidden(ov, false);
                     wake_snapshots(ov);
@@ -1615,7 +1615,7 @@ unsafe extern "C" fn composite_tick(data: *mut c_void) -> c_int {
 
         let active_now = ov.shared.loading.load(Ordering::Relaxed)
             || ov.shared.paused.load(Ordering::Relaxed)
-            || ov.overlay_active.load(Ordering::Relaxed)
+            || ov.shared.overlay_active.load(Ordering::Relaxed)
             || ov.fade_ticks.load(Ordering::Relaxed) > 0
             || ov.toast_ticks.load(Ordering::Relaxed) > 0
             || ov.skip_shown.load(Ordering::Relaxed)
@@ -1694,7 +1694,7 @@ unsafe extern "C" fn composite_tick(data: *mut c_void) -> c_int {
         }
 
         let f = ov.fade_ticks.load(Ordering::Relaxed);
-        if !ov.overlay_active.load(Ordering::Relaxed) && f > 0 {
+        if !ov.shared.overlay_active.load(Ordering::Relaxed) && f > 0 {
             ov.fade_ticks.store(f - 1, Ordering::Relaxed);
         }
         let t = ov.toast_ticks.load(Ordering::Relaxed);

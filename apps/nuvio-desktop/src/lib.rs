@@ -584,6 +584,26 @@ async fn ensure_supabase_client(state: &AppState) -> Result<(SupabaseClient, Ser
 }
 
 #[tauri::command]
+async fn refresh_profile_avatars(state: State<'_, AppState>) -> Result<Vec<NuvioProfile>, String> {
+    let (client, _) = ensure_supabase_client(&state).await?;
+    let remote = client.pull_profiles().await.map_err(|e| e.to_string())?;
+    let mut profiles = load_profiles_inner(&state.kv);
+    for profile in &mut profiles {
+        if let Some(updated) = remote.iter().find(|p| {
+            p.user_id == profile.user_id
+                && p.id == profile.id
+                && p.profile_index == profile.profile_index
+        }) {
+            profile.avatar_url.clone_from(&updated.avatar_url);
+            profile.avatar_id.clone_from(&updated.avatar_id);
+            profile.avatar_color_hex.clone_from(&updated.avatar_color_hex);
+        }
+    }
+    save_profiles_inner(&state.kv, &profiles)?;
+    Ok(profiles)
+}
+
+#[tauri::command]
 async fn get_auth_status(state: State<'_, AppState>) -> Result<AuthStatusResponse, String> {
     let is_guest = state
         .kv
@@ -3711,6 +3731,7 @@ pub fn run() {
             live_tv::live_tv_document,
             save_profile_backup_file,
             get_auth_status,
+            refresh_profile_avatars,
             simkl::simkl_status,
             simkl::simkl_action,
             mdblist_lib::mdblist_library_sync,

@@ -1001,13 +1001,13 @@ body[data-poster-size="balanced"] { --home-poster-width: 208px; }
 
 .poster-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--home-poster-width), 1fr));
   gap: 18px;
   margin-top: 16px;
 }
 
 .poster-card {
-  width: 176px;
+  width: var(--home-poster-width);
   flex-shrink: 0;
   background: transparent;
   border: none;
@@ -1018,7 +1018,7 @@ body[data-poster-size="balanced"] { --home-poster-width: 208px; }
   user-select: none;
   -webkit-user-select: none;
   content-visibility: auto;
-  contain-intrinsic-size: 176px 264px;
+  contain-intrinsic-size: auto var(--home-poster-width) auto calc(var(--home-poster-width) * 1.5 + 40px);
 }
 .poster-grid .poster-card { width: 100%; }
 .poster-img-wrap {
@@ -1639,6 +1639,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus-ring); }
 /* FULL-SCREEN META DETAILS SCREEN (DesktopDetailHero.kt + MetaDetailsScreen.kt) */
 #tab-details {
   position: relative;
+}
+body.details-screen-open #desktop-sidebar,
+body.details-screen-open #desktop-topnav {
+  display: none;
 }
 .detail-screen-backdrop {
   position: sticky;
@@ -5302,13 +5306,9 @@ select.nv-value option { background: var(--bg-elevated); color: var(--text-prima
 
 /* Integrações → Serviços conectados (sub-página) */
 .nv-title-with-back { display: flex; align-items: center; gap: 14px; }
-/* Poster Card Style (Ajustes → Layout → Poster Card Style) */
-body[data-poster-size="compact"] .poster-card { width: 148px; contain-intrinsic-size: 148px 222px; }
-body[data-poster-size="dense"] .poster-card { width: 157px; contain-intrinsic-size: 157px 236px; }
-body[data-poster-size="balanced"] .poster-card { width: 208px; contain-intrinsic-size: 208px 312px; }
-body[data-poster-size="compact"] .poster-grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); }
-body[data-poster-size="dense"] .poster-grid { grid-template-columns: repeat(auto-fill, minmax(157px, 1fr)); }
-body[data-poster-size="balanced"] .poster-grid { grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); }
+/* Poster Card Style (Ajustes → Layout → Poster Card Style)
+   Larguras controladas por --home-poster-width (desktop e mobile) para manter
+   Início, Biblioteca e Busca com o mesmo tamanho de capa. */
 body[data-poster-radius="square"] .poster-img-wrap { border-radius: 2px; }
 body[data-poster-radius="pill"] .poster-img-wrap { border-radius: 22px; }
 /* TrailerCard usa o mesmo raio de canto do pôster (rememberPosterCardStyleUiState) */
@@ -5994,6 +5994,9 @@ body[data-poster-radius="pill"] .trailer-thumb-wrap { border-radius: 22px; }
   .desktop-shell.top-nav-mode .main-viewport {
     padding-bottom: 24px;
   }
+  body.details-screen-open .desktop-shell .main-viewport {
+    padding-bottom: 0;
+  }
 
   /* Barra inferior em pílula flutuante retrátil no scroll (NavigationBar.kt) */
   .desktop-sidebar {
@@ -6321,7 +6324,10 @@ body[data-poster-radius="pill"] .trailer-thumb-wrap { border-radius: 22px; }
   body[data-poster-size="compact"] { --home-poster-width: 104px; }
   body[data-poster-size="dense"] { --home-poster-width: 112px; }
   body[data-poster-size="balanced"] { --home-poster-width: 136px; }
-  .poster-card { width: var(--home-poster-width); contain-intrinsic-size: 126px 189px; }
+  .poster-card {
+    width: var(--home-poster-width);
+    contain-intrinsic-size: auto var(--home-poster-width) auto calc(var(--home-poster-width) * 1.5 + 40px);
+  }
   #home-catalogs-container .shelf-row,
   .shelf-row { gap: 10px; }
   .cw-card { width: 247px; contain-intrinsic-size: 247px 139px; }
@@ -9321,4 +9327,90 @@ html[data-android-nav] #desktop-sidebar.nav-collapsed .sidebar-label { display: 
 @media (max-width: 700px) {
   .live-grid { grid-template-columns: 1fr; }
   .live-recent-card { flex-wrap: wrap; }
+}
+
+/* Busca no celular */
+@media (max-width: 720px) {
+  #tab-search {
+    padding-top: calc(80px + env(safe-area-inset-top));
+  }
+  #tab-search .search-header-action { display: none; }
+  #tab-search .search-screen-title { font-size: 36px; line-height: 44px; }
+  #tab-search .search-bar-wrap {
+    min-height: 56px;
+    padding-inline: 15px;
+    border-radius: 16px;
+    background: #222;
+    border-color: #292d2e;
+  }
+  #tab-search .search-bar-wrap:focus-within { border-color: var(--text-secondary); }
+  #discover-section { margin-top: 26px; }
+  #discover-section .discover-heading { font-size: 35px; line-height: 44px; }
+  #discover-section .discover-header { margin-bottom: 12px; }
+  #discover-section .discover-filters-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  #discover-section .nv-chip-dropdown { flex: none; }
+  #discover-section .nv-chip-trigger {
+    padding: 7px 7px;
+    gap: 4px;
+    min-height: 35px;
+    font-size: clamp(12px, 3.2vw, 14px);
+    background: #1b1b1b;
+  }
+  #discover-context-label { margin-top: 12px; font-size: 14px; line-height: 18px; }
+  #discover-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 28px 12px;
+    margin-top: 10px !important; /* margem inline da grade */
+  }
+  #discover-grid .poster-card {
+    width: 100%;
+    min-width: 0;
+    align-self: start;
+    content-visibility: visible;
+  }
+  #discover-grid .poster-img-wrap { border: 0; }
+  #discover-grid .poster-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    margin-top: 8px;
+    font-size: 16px;
+    line-height: 20px;
+  }
+  #discover-grid .poster-sub { display: none; }
+  #discover-grid .watched-badge {
+    top: 6px;
+    right: 6px;
+    width: 20px;
+    height: 20px;
+    font-weight: 400;
+  }
+
+  body:has(#tab-search.active) #desktop-sidebar {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 4px 0 calc(4px + env(safe-area-inset-bottom));
+    border: 0;
+    border-top: 1px solid #292d2e;
+    border-radius: 0;
+    background: #000;
+    box-shadow: none;
+  }
+  body:has(#tab-search.active) #desktop-sidebar .sidebar-label { display: none; }
+  body:has(#tab-search.active) #desktop-sidebar .active { background: transparent; }
+  body:has(#tab-search.active) #desktop-sidebar :is(.nav-svg, #sidebar-avatar) {
+    width: 28px;
+    height: 28px;
+  }
+}
+@media (max-width: 390px) {
+  #discover-section .discover-filters-bar { gap: 5px; }
+  #discover-section .nv-chip-trigger { padding-inline: 4px; gap: 2px; }
 }

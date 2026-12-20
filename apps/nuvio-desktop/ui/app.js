@@ -2,7 +2,7 @@ const invoke = (cmd, args = {}) => window.__TAURI__.core.invoke(cmd, args);
 const listen = (event, cb) => window.__TAURI__.event.listen(event, cb);
 
 const desktopPresentation = /Windows|Linux/i.test(navigator.userAgent)
-  && !/Android|webOS|web0S/i.test(navigator.userAgent) && !window.webOS;
+  && !/Android/i.test(navigator.userAgent);
 document.documentElement.classList.toggle('desktop-presentation', desktopPresentation);
 
 const THEMES = [
@@ -444,8 +444,7 @@ function releaseInactiveTabDom(leavingTab, nextTab) {
     freed = true;
   }
   if (leavingTab === 'details' && nextTab !== 'streams' && nextTab !== 'person') {
-    detailRevealObserver?.disconnect();
-    detailRevealObserver = null;
+    disconnectDetailObservers();
     releaseElementImages(document.getElementById('detail-screen-backdrop'));
     releaseElementImages(document.getElementById('detail-hero-wrapper'));
     releaseElementImages(document.getElementById('detail-body-wrapper'));
@@ -480,6 +479,7 @@ function releaseInactiveTabDom(leavingTab, nextTab) {
 // Durante o player, libera os elementos DOM e imagens pesadas das abas em segundo plano
 // mantendo heroItems, cwItemsMap, homeCollections e homeSectionsMap leves na memória.
 function suspendBackgroundDomForPlayback() {
+  disconnectDetailObservers();
   if (typeof stopAllCollectionGifs === 'function') stopAllCollectionGifs();
   if (typeof stopCollectionGifObservers === 'function') stopCollectionGifObservers();
   if (heroTimer) {
@@ -580,6 +580,11 @@ function setTab(tab, opts = {}) {
   }
   // A página de streams ocupa a tela inteira no celular (sem a barra de abas).
   document.body.classList.toggle('streams-screen-open', tab === 'streams');
+  // A tela de detalhes oculta a barra lateral/superior (como no Nuvio original).
+  document.body.classList.toggle('details-screen-open', tab === 'details');
+  if (tab === 'details' || tab === 'streams') {
+    document.getElementById('profile-switcher-stack')?.classList.add('hidden');
+  }
   if (tab !== 'streams' && !playerActive && partyLive.active) {
     reportPartyPlayerStatus('browsing', '');
   }
@@ -980,9 +985,26 @@ async function switchToProfile(idx, fromPicker) {
 }
 
 function profileAvatarUrl(profile) {
-  return [profile?.avatar_url, profile?.avatarUrl, profile?.avatar_id]
+  return [profile?.avatar_url, profile?.avatarUrl, profile?.avatar_id, profile?.avatarId]
     .map(value => typeof value === 'string' ? value.trim() : '')
+    .map(value => value.startsWith('//') ? 'https:' + value : value)
     .find(value => /^(https?:\/\/|data:image\/)/i.test(value)) || profile?.avatar_url || '';
+}
+
+function profileAvatarHtml(profile, label) {
+  const url = profileAvatarUrl(profile);
+  const initial = esc(label.charAt(0).toUpperCase());
+  if (!url) return initial;
+  return `<img referrerpolicy="no-referrer" src="${esc(url)}" alt="${initial}" onerror="handleAvatarError(this)" />`;
+}
+
+function handleAvatarError(img) {
+  if (isAndroidWebView() && /^https?:/i.test(img.src) && !img.dataset.retried) {
+    img.dataset.retried = 'true';
+    img.src = img.src.replace(/^http:/i, 'https:');
+    return;
+  }
+  img.replaceWith(document.createTextNode(img.alt));
 }
 
 function renderProfilePicker(profiles) {
@@ -990,7 +1012,7 @@ function renderProfilePicker(profiles) {
   grid.innerHTML = profiles.map((p) => `
     <button class="profile-card" data-profile-index="${p.profile_index}">
       <div class="profile-avatar-lg" style="background:${esc(p.avatar_color_hex || '#1E88E5')}">
-        ${profileAvatarUrl(p) ? `<img referrerpolicy="no-referrer" src="${esc(profileAvatarUrl(p))}" alt="" onerror="this.remove()" />` : esc((p.name || 'P').charAt(0).toUpperCase())}
+        ${profileAvatarHtml(p, p.name || 'P')}
       </div>
       <span>${esc(p.name || `Perfil ${p.profile_index}`)}</span>
     </button>
@@ -1156,9 +1178,7 @@ function updateProfileUi() {
   const active = profiles.find((p) => p.profile_index === authState?.active_profile_index) || profiles[0];
   const name = active?.name || 'Local';
   const color = active?.avatar_color_hex || 'var(--accent)';
-  const avatarInner = profileAvatarUrl(active)
-    ? `<img referrerpolicy="no-referrer" src="${esc(profileAvatarUrl(active))}" alt="" onerror="this.remove()" />`
-    : esc(name.charAt(0).toUpperCase());
+  const avatarInner = profileAvatarHtml(active, name);
 
   const sbAvatar = document.getElementById('sidebar-avatar');
   sbAvatar.style.background = color;
@@ -1176,9 +1196,7 @@ function updateProfileUi() {
     ? '<div class="switcher-title">Trocar perfil</div>' + profiles.map((p) => {
       const isActive = p.profile_index === activeIdx;
       const label = p.name || `Perfil ${p.profile_index}`;
-      const avatar = profileAvatarUrl(p)
-        ? `<img referrerpolicy="no-referrer" src="${esc(profileAvatarUrl(p))}" alt="" onerror="this.remove()" />`
-        : esc(label.charAt(0).toUpperCase());
+      const avatar = profileAvatarHtml(p, label);
       return `
         <button class="switcher-row${isActive ? ' active' : ''}" data-switch-idx="${p.profile_index}" type="button">
           <span class="mini-avatar" style="background:${esc(p.avatar_color_hex || '#1E88E5')}">${avatar}</span>
@@ -3649,6 +3667,7 @@ function extractDetailTrailers(m, fallbackTitle, fallbackRelease) {
 }
 
 function renderDetailsLoading() {
+  disconnectDetailObservers();
   const backdropEl = document.getElementById('detail-screen-backdrop');
   if (backdropEl) backdropEl.innerHTML = '';
   const heroWrap = document.getElementById('detail-hero-wrapper');
@@ -3704,6 +3723,33 @@ function findCwResumeForContent(contentId) {
 
 // Revela as seções do detalhe conforme entram na tela (fade + slide suave).
 let detailRevealObserver = null;
+let episodeImageObserver = null;
+
+function disconnectDetailObservers() {
+  detailRevealObserver?.disconnect();
+  detailRevealObserver = null;
+  episodeImageObserver?.disconnect();
+  episodeImageObserver = null;
+}
+
+// Keep only nearby episode images attached, including a margin for fast scrolling.
+function observeEpisodeImages(grid) {
+  episodeImageObserver?.disconnect();
+  const images = grid.querySelectorAll('img[data-episode-src]');
+  if (!images.length) return;
+  if (typeof IntersectionObserver !== 'function') {
+    images.forEach(img => { img.src = img.dataset.episodeSrc; });
+    return;
+  }
+  episodeImageObserver = new IntersectionObserver((entries, observer) => {
+    if (observer !== episodeImageObserver) return;
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting) target.src = target.dataset.episodeSrc;
+      else target.removeAttribute('src');
+    }
+  }, { root: grid.classList.contains('is-list') ? null : grid, rootMargin: '600px' });
+  images.forEach(img => episodeImageObserver.observe(img));
+}
 
 function armDetailReveal(wrap) {
   if (!wrap) return;
@@ -3758,12 +3804,11 @@ function updateDetailScrollDim() {
 }
 
 function renderDetailsScreen(preview, meta) {
+  disconnectDetailObservers();
   const m = meta || {};
   const title = m.name || preview.name || 'Sem título';
   const rawBg = m.background || preview.banner || m.poster || '';
-  const bg = desktopPresentation
-    ? rawBg.replace(/(image\.tmdb\.org\/t\/p\/)w\d+\//, '$1original/')
-    : optimizeBackdropUrl(rawBg, 1280);
+  const bg = optimizeBackdropUrl(rawBg, 1280);
   const isMobileDetail = !desktopPresentation && (isMobileLayout() || isAndroidWebView());
   document.getElementById('tab-details')?.classList.toggle('is-mobile-detail', isMobileDetail);
   const backdropEl = document.getElementById('detail-screen-backdrop');
@@ -3964,7 +4009,7 @@ function renderDetailsScreen(preview, meta) {
   }
   if (seasons.length > 0) {
     const defaultSeason = seasons.find((s) => s > 0) ?? seasons[0];
-    const desktopSeasons = !isAndroidWebView() && !window.webOS;
+    const desktopSeasons = !isAndroidWebView();
     const displayedSeasons = desktopSeasons ? [...seasons.filter(s => s !== 0), ...seasons.filter(s => s === 0)] : seasons;
     detailBlocks.episodes = `
       <div class="detail-episodes-shell">
@@ -3982,7 +4027,7 @@ function renderDetailsScreen(preview, meta) {
         <div class="detail-ep-meta-bar" id="detail-ep-meta-bar">
           <span id="detail-ep-count"></span>
         </div>
-        <div class="episodes-grid shelf-row${(desktopSeasons || (isMobileDetail && !window.webOS)) ? ' overlay-episodes' : ''}${(typeof detailEpisodeStyle === 'function' ? detailEpisodeStyle() : 'horizontal') === 'list' ? ' is-list' : ''}" id="detail-episodes-grid"></div>
+        <div class="episodes-grid shelf-row${(desktopSeasons || isMobileDetail) ? ' overlay-episodes' : ''}${(typeof detailEpisodeStyle === 'function' ? detailEpisodeStyle() : 'horizontal') === 'list' ? ' is-list' : ''}" id="detail-episodes-grid"></div>
       </div>
     `;
   }
@@ -4321,7 +4366,7 @@ function renderDetailsScreen(preview, meta) {
       const overlayCards = grid.matches('.overlay-episodes:not(.is-list)');
       grid.innerHTML = eps.map((ep, idx) => {
         const epNum = ep.episode ?? ep.number ?? idx + 1;
-        const thumb = ep.thumbnail || bg;
+        const thumb = ep.thumbnail ? optimizeBackdropUrl(ep.thumbnail, 500) : bg;
         const epWatched = watchedSet.has(epWatchKey(preview.id, seasonNum, epNum));
         const releasedTs = ep.released ? Date.parse(ep.released) : NaN;
         const notReleased = Number.isFinite(releasedTs) && releasedTs > nowTs;
@@ -4336,7 +4381,7 @@ function renderDetailsScreen(preview, meta) {
         return `
           <button class="episode-card${thumb ? '' : ' no-thumb'}" data-ep-idx="${idx}">
             <div class="episode-thumb-wrap">
-              ${thumb ? `<img class="${blurred ? 'blurred-img' : ''}" src="${esc(thumb)}" alt="" loading="lazy" decoding="async" draggable="false" />` : ''}
+              ${thumb ? `<img class="${blurred ? 'blurred-img' : ''}" data-episode-src="${esc(thumb)}" alt="" decoding="async" draggable="false" />` : ''}
               ${overlayCards ? '' : episodeTag}
               ${notReleased ? '<span class="episode-unavail-badge">Em breve</span>' : ''}
               ${epWatched ? '<span class="watched-badge" title="Assistido">&#10003;</span>' : ''}
@@ -4356,6 +4401,7 @@ function renderDetailsScreen(preview, meta) {
         `;
       }).join('');
 
+      observeEpisodeImages(grid);
       grid.querySelectorAll('[data-ep-idx]').forEach((card) => {
         const ep = eps[Number(card.dataset.epIdx)];
         const epNum = ep.episode ?? ep.number ?? 1;
@@ -9935,20 +9981,9 @@ function renderMobileLibraryFilters(baseItems, source) {
     if (yr) yearsSet.add(yr);
   }
 
-  const statusOptions = (source !== 'mdblist' && typeof LIBRARY_STATUS_DEFS !== 'undefined')
-    ? [
-        { value: 'all', label: `Todas as seções (${baseItems.length})` },
-        ...LIBRARY_STATUS_DEFS
-          .filter((def) => (statusCounts.get(def.id) || 0) > 0)
-          .map((def) => ({ value: def.id, label: `${def.label} (${statusCounts.get(def.id) || 0})` })),
-      ]
-    : [];
-  if (statusOptions.length && !statusOptions.some((o) => o.value === mobileLibraryFiltersState.section)) {
-    mobileLibraryFiltersState.section = 'all';
-  }
-  const curSectionLabel = mobileLibraryFiltersState.section === 'all'
-    ? 'Todas as seções'
-    : (LIBRARY_STATUS_DEFS.find((d) => d.id === mobileLibraryFiltersState.section)?.label || 'Seção');
+  const statusOptions = [];
+  mobileLibraryFiltersState.section = 'all';
+  const curSectionLabel = 'Todas as seções';
 
   const typeLabelMap = { movie: 'Filmes', series: 'Séries', other: 'Outros' };
   const typeOptions = [
@@ -10205,13 +10240,14 @@ function renderFilteredLibrary() {
   const previewLimit = libMobileMode && !libraryListMode ? 18 : Infinity;
   grid.className = 'library-shelves';
 
-  // Biblioteca nativa (e Simkl): seções por status, como no NuvioMobile.
-  if (source !== 'mdblist' && typeof renderLibraryStatusSections === 'function') {
+  // Modo Simkl (library_style === 'classic'): seções por status (Assistindo, Planejando, Concluído…).
+  // Modo Clássico (padrão, library_style === 'mobile'): Filmes / Séries como no NuvioMobile-Enhanced.
+  if (!libMobileMode && source !== 'mdblist' && typeof renderLibraryStatusSections === 'function') {
     grid.innerHTML = renderLibraryStatusSections(items, {
       containerClass,
       previewLimit,
       sortF,
-      showViewAll: libMobileMode && !libraryListMode,
+      showViewAll: false,
       statusFilter: sectionF,
     });
     grid.querySelectorAll('[data-lib-status-viewall]').forEach((btn) => {
@@ -10222,6 +10258,13 @@ function renderFilteredLibrary() {
       });
     });
     if (!libraryListMode) wireHorizontalShelfDrag(grid);
+    wirePosterInteractions(grid);
+    return;
+  }
+
+  // No modo Clássico em grade vertical, exibe grade única filtrável (igual LibrarySavedContent.kt).
+  if (libMobileMode && libraryListMode) {
+    grid.innerHTML = `<div class="poster-grid">${items.map(libraryItemToCard).join('')}</div>`;
     wirePosterInteractions(grid);
     return;
   }
@@ -12005,6 +12048,14 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
   try {
     if (status && (status.signed_in || status.is_guest)) {
       await enterMainApp(status);
+      if (status.signed_in && isAndroidWebView()) {
+        invoke('refresh_profile_avatars').then(profiles => {
+          if (authState !== status || !profiles.length) return;
+          status.profiles = profiles;
+          updateProfileUi();
+          renderProfilePicker(profiles);
+        }).catch(() => {}); // Offline: mantém os avatares locais.
+      }
     } else {
       showView('view-auth');
     }

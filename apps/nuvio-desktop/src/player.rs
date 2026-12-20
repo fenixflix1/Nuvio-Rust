@@ -1090,6 +1090,8 @@ impl EmbeddedPlayer {
             let mut last_emit = std::time::Instant::now()
                 .checked_sub(CONTINUOUS_EMIT_INTERVAL)
                 .unwrap_or_else(std::time::Instant::now);
+            #[cfg(target_os = "linux")]
+            let mut last_overlay = None;
             let mut pending_continuous = false;
             let mut upscale_done = false;
 
@@ -1213,7 +1215,7 @@ impl EmbeddedPlayer {
                     pending_continuous = false;
                     let ff = first_clone.load(Ordering::Relaxed);
                     let ended = ended_clone.load(Ordering::Relaxed);
-                    let (payload, update_js) = cached.build_payload_and_js(ff, ended);
+                    let payload = cached.build_payload(ff, ended);
 
                     {
                         let guard = session_arc.lock().expect("player mutex");
@@ -1229,14 +1231,22 @@ impl EmbeddedPlayer {
                             sess.overlay_shared
                                 .paused
                                 .store(payload.paused, Ordering::Relaxed);
-                            if let Some(ref ov) = sess.overlay_handle {
-                                ov.push_update_js(update_js);
+                            // Keep the main event stream at full rate for subtitles and sync.
+                            if let Some(ref ov) = sess.overlay_handle
+                                && overlay_update_due(
+                                    shared_loop.overlay_active.load(Ordering::Relaxed),
+                                    dirty_discrete,
+                                    last_overlay.map(|at: std::time::Instant| at.elapsed()),
+                                )
+                            {
+                                last_overlay = Some(std::time::Instant::now());
+                                ov.push_update_js(cached.overlay_js(&payload));
                             }
                         }
 
                         #[cfg(target_os = "windows")]
                         if let Some(ref win_ov) = sess.win_overlay {
-                            let _ = win_ov.eval(&update_js);
+                            let _ = win_ov.eval(&cached.overlay_js(&payload));
                         }
                     }
 
@@ -2267,6 +2277,11 @@ impl Default for CachedPlayerState {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn overlay_update_due(visible: bool, discrete: bool, elapsed: Option<std::time::Duration>) -> bool {
+    visible || discrete || elapsed.is_none_or(|dt| dt >= std::time::Duration::from_secs(1))
+}
+
 impl CachedPlayerState {
     fn apply_property_event(
         &mut self,
@@ -2429,26 +2444,17 @@ impl CachedPlayerState {
         }
     }
 
-    fn build_payload_and_js(
+    fn build_payload(
         &self,
         first_frame_shown: bool,
         ended_flag: bool,
-    ) -> (PlayerStatePayload, String) {
+    ) -> PlayerStatePayload {
         let buffered_secs = self.demux_cache.max(self.position_secs).max(0.0);
         let ended = ended_flag || self.eof_reached;
         let loading = !first_frame_shown
             || self.paused_for_cache
             || (self.core_idle && !self.paused && !ended && self.duration_secs <= 0.0);
-        let volume_level = (self.volume / 100.0).clamp(0.0, 2.0);
-
-        let audio_json = serde_json::to_string(&self.overlay_audio).unwrap_or_else(|_| "[]".into());
-        let sub_json = serde_json::to_string(&self.overlay_subs).unwrap_or_else(|_| "[]".into());
-        let update_js = format!(
-            "window.playerUpdate&&window.playerUpdate({{duration:{:.3},position:{:.3},bufferedPosition:{buffered_secs:.3},volumeLevel:{volume_level:.3},paused:{},loading:{loading},audioTracks:{audio_json},subtitleTracks:{sub_json}}})",
-            self.duration_secs, self.position_secs, self.paused,
-        );
-
-        let payload = PlayerStatePayload {
+        PlayerStatePayload {
             active: true,
             paused: self.paused,
             buffering: self.paused_for_cache,
@@ -2466,15 +2472,38 @@ impl CachedPlayerState {
             reference_start_secs: self.reference_start_secs,
             chapters: self.chapters.clone(),
             media_info: self.media_info.clone(),
-        };
+        }
+    }
 
-        (payload, update_js)
+    fn overlay_js(&self, payload: &PlayerStatePayload) -> String {
+        let buffered_secs = payload.buffered_secs;
+        let loading = payload.loading;
+        let volume_level = (self.volume / 100.0).clamp(0.0, 2.0);
+
+        let audio_json = serde_json::to_string(&self.overlay_audio).unwrap_or_else(|_| "[]".into());
+        let sub_json = serde_json::to_string(&self.overlay_subs).unwrap_or_else(|_| "[]".into());
+        format!(
+            "window.playerUpdate&&window.playerUpdate({{duration:{:.3},position:{:.3},bufferedPosition:{buffered_secs:.3},volumeLevel:{volume_level:.3},paused:{},loading:{loading},audioTracks:{audio_json},subtitleTracks:{sub_json}}})",
+            self.duration_secs, self.position_secs, self.paused,
+        )
     }
 }
 
 #[cfg(test)]
 mod player_tests {
     use super::{UpscaleDecision, upscale_decision};
+
+    #[test]
+    fn hidden_overlay_limits_progress_but_keeps_transitions() {
+        use super::overlay_update_due;
+        use std::time::Duration;
+        let recent = Some(Duration::from_millis(200));
+        assert!(overlay_update_due(false, false, None));
+        assert!(!overlay_update_due(false, false, recent));
+        assert!(overlay_update_due(false, false, Some(Duration::from_secs(1))));
+        assert!(overlay_update_due(true, false, recent));
+        assert!(overlay_update_due(false, true, recent));
+    }
 
     #[test]
     fn upscale_only_applies_below_1080_lines() {
@@ -2540,7 +2569,8 @@ mod player_tests {
             ..Default::default()
         };
 
-        let (payload, js) = state.build_payload_and_js(true, false);
+        let payload = state.build_payload(true, false);
+        let js = state.overlay_js(&payload);
         assert!(!payload.loading);
         assert!(!payload.ended);
         assert_eq!(payload.buffered_secs, 45.0);
@@ -2548,7 +2578,7 @@ mod player_tests {
         assert!(js.contains("position:30.000"));
 
         state.paused_for_cache = true;
-        let (buffering_payload, _) = state.build_payload_and_js(true, false);
+        let buffering_payload = state.build_payload(true, false);
         assert!(buffering_payload.loading);
         assert!(buffering_payload.buffering);
     }
