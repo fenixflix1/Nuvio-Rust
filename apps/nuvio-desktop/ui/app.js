@@ -928,12 +928,8 @@ document.getElementById('btn-custom-server-connect').addEventListener('click', a
 // --- PROFILES ---
 async function handleAuthenticated(status) {
   authState = status;
-  if (status.profiles && status.profiles.length > 0) {
-    renderProfilePicker(status.profiles);
-    showView('view-profiles');
-  } else {
-    await enterMainApp(status);
-  }
+  if (status.signed_in) await loadPicker(status);
+  else await enterMainApp(status);
 }
 
 function addonCatalogSignature(addons) {
@@ -949,22 +945,28 @@ function addonCatalogSignature(addons) {
 async function switchToProfile(idx, fromPicker) {
   if (switchingProfile) return;
   switchingProfile = true;
-  await pendingSettingsSave;
-  if (libraryCollections) libraryCollections.open = false;
-  clearAccountCollections();
-  document.getElementById('profile-switcher-stack')?.classList.add('hidden');
-  window.resetBackupEditor?.();
-  authState.active_profile_index = idx;
-  if (fromPicker) {
-    showView('view-app');
-  }
-  updateProfileUi();
-  updateAccountSettingsUi();
-  document.getElementById('home-catalogs-container').innerHTML = '';
-  document.getElementById('home-cw-container').classList.add('hidden');
-  if (typeof clearHomeCollections === 'function') clearHomeCollections();
+  const signout = document.getElementById('btn-profiles-signout');
+  signout.disabled = manageButton.disabled = true;
   try {
-    await invoke('select_profile', { profileIndex: idx });
+    await pendingSettingsSave;
+    const profile = authState.profiles.find(p => p.profile_index === idx);
+    if (authState.signed_in) {
+      const access = await withProfilePin(profile, pin => invoke('select_profile', { profileIndex: idx, pin }));
+      if (!access) return;
+    }
+    if (libraryCollections) libraryCollections.open = false;
+    clearAccountCollections();
+    document.getElementById('profile-switcher-stack')?.classList.add('hidden');
+    window.resetBackupEditor?.();
+    authState.active_profile_index = idx;
+    if (fromPicker) {
+      showView('view-app');
+    }
+    updateProfileUi();
+    updateAccountSettingsUi();
+    document.getElementById('home-catalogs-container').innerHTML = '';
+    document.getElementById('home-cw-container').classList.add('hidden');
+    if (typeof clearHomeCollections === 'function') clearHomeCollections();
     applySettingsToUi(await invoke('load_settings'));
     if (activeTabName() === 'live') window.openLiveTv();
     const homeTask = refreshHomeProgressive(false);
@@ -979,7 +981,10 @@ async function switchToProfile(idx, fromPicker) {
       refreshPluginsState(),
       refreshContinueWatching(),
     ]);
+  } catch (error) {
+    showToast(String(error));
   } finally {
+    signout.disabled = manageButton.disabled = false;
     switchingProfile = false;
   }
 }
@@ -988,7 +993,7 @@ function profileAvatarUrl(profile) {
   return [profile?.avatar_url, profile?.avatarUrl, profile?.avatar_id, profile?.avatarId]
     .map(value => typeof value === 'string' ? value.trim() : '')
     .map(value => value.startsWith('//') ? 'https:' + value : value)
-    .find(value => /^(https?:\/\/|data:image\/)/i.test(value)) || profile?.avatar_url || '';
+    .find(value => /^(https?:\/\/|data:image\/)/i.test(value)) || avatarCatalog.find(a => a.id === profile?.avatar_id)?.url || '';
 }
 
 function profileAvatarHtml(profile, label) {
@@ -1007,20 +1012,172 @@ function handleAvatarError(img) {
   img.replaceWith(document.createTextNode(img.alt));
 }
 
+let managingProfiles = false;
+let avatarCatalog = [];
+const manageButton = document.getElementById('manage-profiles');
+manageButton.onclick = () => {
+  managingProfiles = !managingProfiles;
+  renderProfilePicker(authState.profiles);
+};
+
+async function loadPicker(status) {
+  managingProfiles = false;
+  avatarCatalog = [];
+  renderProfilePicker(status.profiles || []);
+  showView('view-profiles');
+  const refresh = async () => {
+    const profiles = await invoke('refresh_profile_avatars');
+    if (authState !== status) return;
+    status.profiles = profiles;
+    renderProfilePicker(profiles);
+  };
+  const catalog = invoke('profile_avatars').then(items => {
+    if (authState !== status) return;
+    avatarCatalog = items.filter(a => a.is_active !== false && a.storage_path).map(a => ({
+      ...a, url: /^https?:\/\//i.test(a.storage_path) ? a.storage_path :
+        status.server.backend_url + '/storage/v1/object/public/avatars/' + a.storage_path
+    }));
+    renderProfilePicker(status.profiles);
+    updateProfileUi();
+  }).catch(() => {});
+  await refresh().catch(() => showToast('Não foi possível atualizar os perfis. Verifique sua conexão.'));
+  await catalog;
+}
+
+function profileDialog(title, content, action) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'profile-dialog';
+  dialog.innerHTML = `<form><h2>${esc(title)}</h2>${content}
+    <footer><button type="button" class="btn-ghost">Cancelar</button>
+    <button type="submit" class="btn-primary">${esc(action)}</button></footer></form>`;
+  document.body.append(dialog);
+  const form = dialog.querySelector('form');
+  form.querySelector('footer button').onclick = () => dialog.close();
+  const done = new Promise(resolve => {
+    form.onsubmit = event => {
+      event.preventDefault();
+      dialog.close('save');
+    };
+    dialog.onclose = () => {
+      dialog.remove();
+      resolve(dialog.returnValue === 'save' ? new FormData(form) : null);
+    };
+  });
+  dialog.showModal();
+  return { form, done };
+}
+
+const pinField = '<input type="password" name="pin" required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="4 dígitos" autofocus>';
+async function withProfilePin(profile, operation) {
+  let locked = profile.pin_enabled;
+  for (;;) {
+    let pin = null;
+    if (locked) {
+      const data = await profileDialog('PIN de ' + profile.name, pinField, 'Continuar').done;
+      if (!data) return;
+      pin = data.get('pin');
+    }
+    try {
+      return { result: await operation(pin), pin };
+    } catch (error) {
+      if (String(error) !== 'PIN_REQUIRED') throw error;
+      locked = true;
+    }
+  }
+}
+
+async function editProfile(profile) {
+  const profileIndex = profile.profile_index;
+  const edit = (pin, changes) => invoke('edit_profile', { profileIndex, pin, changes });
+  const access = await withProfilePin(profile, pin => edit(pin, null));
+  if (!access) return;
+  const p = access.result.find(row => row.profile_index === profileIndex);
+  let avatarId = p.avatar_id;
+  const { form, done } = profileDialog('Editar perfil', `
+    <section><div class="profile-avatar-lg">${profileAvatarHtml(p, p.name)}</div>
+      <label>Nome<input name="name" required value="${esc(p.name)}"></label></section>
+    <label><input type="checkbox" name="addons" ${p.uses_primary_addons ? 'checked' : ''} ${profileIndex === 1 ? 'disabled' : ''}> Usar addons do perfil principal</label>
+    <label>URL da foto personalizada<input type="url" name="url" pattern="https?://.+" placeholder="https://" value="${esc(p.avatar_url || '')}"></label>
+    <strong>Escolha um avatar</strong>
+    <div class="avatar-options">${avatarCatalog.map((a,i) => `<button type="button" data-index="${i}" aria-pressed="${a.id === avatarId}"><img referrerpolicy="no-referrer" src="${esc(a.url)}" alt="${esc(a.display_name || 'Avatar')}"></button>`).join('') || 'Catálogo indisponível'}</div>
+    <label>Bloqueio do perfil<select name="lock">
+      <option value="">${p.pin_enabled ? 'Manter PIN atual' : 'Sem PIN'}</option>
+      <option value="set">${p.pin_enabled ? 'Alterar PIN' : 'Criar PIN'}</option>
+      ${p.pin_enabled ? '<option value="clear">Remover PIN</option>' : ''}
+    </select></label>
+    <fieldset hidden disabled><label>Novo PIN${pinField}</label><label>Confirmar PIN${pinField.replace('name="pin"', 'name="confirm"')}</label></fieldset>`, 'Salvar');
+  const fields = form.elements;
+  const preview = () => {
+    form.querySelector('.profile-avatar-lg').innerHTML = profileAvatarHtml({
+      avatar_id: avatarId, avatar_url: fields.url.value
+    }, fields.name.value);
+    form.querySelectorAll('[data-index]').forEach(btn => {
+      btn.setAttribute('aria-pressed', String(avatarCatalog[btn.dataset.index]?.id === avatarId));
+    });
+  };
+  fields.url.onchange = () => { avatarId = null; preview(); };
+  form.querySelectorAll('[data-index]').forEach(btn => {
+    btn.onclick = () => {
+      avatarId = avatarCatalog[btn.dataset.index].id;
+      fields.url.value = '';
+      preview();
+    };
+  });
+  const pins = form.querySelector('fieldset');
+  fields.lock.onchange = () => { pins.disabled = pins.hidden = fields.lock.value !== 'set'; };
+  pins.oninput = () => fields.confirm.setCustomValidity(fields.confirm.value === fields.pin.value ? '' : 'Os PINs precisam ser iguais.');
+  const data = await done;
+  if (!data) return;
+  const changes = {
+    name: data.get('name').trim(), avatar_id: avatarId, avatar_url: data.get('url').trim() || null,
+    uses_primary_addons: profileIndex === 1 ? p.uses_primary_addons : data.has('addons')
+  };
+  if (Object.keys(changes).some(key => changes[key] !== p[key])) {
+    authState.profiles = await edit(access.pin, changes);
+    renderProfilePicker(authState.profiles);
+    updateProfileUi();
+  }
+  if (data.get('lock')) {
+    authState.profiles = await edit(access.pin, { newPin: data.get('pin') || '' });
+    renderProfilePicker(authState.profiles);
+    updateProfileUi();
+  }
+  showToast('Perfil salvo');
+}
+
 function renderProfilePicker(profiles) {
+  manageButton.hidden = !authState.signed_in;
+  manageButton.textContent = managingProfiles ? 'Concluído' : 'Gerenciar perfis';
+  document.querySelector('.profiles-heading').textContent = managingProfiles ? 'Gerenciar perfis' : 'Quem está assistindo?';
   const grid = document.getElementById('profiles-grid');
+  if (!profiles.length) {
+    grid.innerHTML = '<button class="btn-ghost">Recarregar perfis</button>';
+    grid.firstChild.onclick = () => loadPicker(authState);
+    return;
+  }
   grid.innerHTML = profiles.map((p) => `
     <button class="profile-card" data-profile-index="${p.profile_index}">
       <div class="profile-avatar-lg" style="background:${esc(p.avatar_color_hex || '#1E88E5')}">
         ${profileAvatarHtml(p, p.name || 'P')}
       </div>
-      <span>${esc(p.name || `Perfil ${p.profile_index}`)}</span>
+      <span>${managingProfiles ? "✎ " : ""}${p.pin_enabled ? "🔒 " : ""}${esc(p.name || `Perfil ${p.profile_index}`)}</span>
     </button>
   `).join('');
 
   grid.querySelectorAll('[data-profile-index]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      switchToProfile(Number(btn.dataset.profileIndex), true);
+    btn.addEventListener('click', async () => {
+      if (manageButton.disabled) return;
+      const idx = Number(btn.dataset.profileIndex);
+      if (!managingProfiles) return switchToProfile(idx, true);
+      const signout = document.getElementById('btn-profiles-signout');
+      signout.disabled = manageButton.disabled = true;
+      try {
+        await editProfile(profiles.find(p => p.profile_index === idx));
+      } catch (error) {
+        showToast(String(error));
+      } finally {
+        signout.disabled = manageButton.disabled = false;
+      }
     });
   });
 }
@@ -1200,7 +1357,7 @@ function updateProfileUi() {
       return `
         <button class="switcher-row${isActive ? ' active' : ''}" data-switch-idx="${p.profile_index}" type="button">
           <span class="mini-avatar" style="background:${esc(p.avatar_color_hex || '#1E88E5')}">${avatar}</span>
-          <span class="switcher-name">${esc(label)}</span>
+          <span class="switcher-name">${p.pin_enabled ? "🔒 " : ""}${esc(label)}</span>
           ${isActive ? '<span class="switcher-check" aria-hidden="true">✓</span>' : ''}
         </button>
       `;
@@ -10364,8 +10521,7 @@ function updateAccountSettingsUi() {
 
 function openSettingsProfilePicker() {
   if (authState?.profiles?.length) {
-    renderProfilePicker(authState.profiles);
-    showView('view-profiles');
+    loadPicker(authState);
   } else {
     showToast('Nenhum perfil disponível para alternar.');
   }
@@ -12047,15 +12203,7 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
 
   try {
     if (status && (status.signed_in || status.is_guest)) {
-      await enterMainApp(status);
-      if (status.signed_in && isAndroidWebView()) {
-        invoke('refresh_profile_avatars').then(profiles => {
-          if (authState !== status || !profiles.length) return;
-          status.profiles = profiles;
-          updateProfileUi();
-          renderProfilePicker(profiles);
-        }).catch(() => {}); // Offline: mantém os avatares locais.
-      }
+      await handleAuthenticated(status);
     } else {
       showView('view-auth');
     }

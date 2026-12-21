@@ -9414,3 +9414,32 @@ html[data-android-nav] #desktop-sidebar.nav-collapsed .sidebar-label { display: 
   #discover-section .discover-filters-bar { gap: 5px; }
   #discover-section .nv-chip-trigger { padding-inline: 4px; gap: 2px; }
 }
+
+.profiles-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; }
+#manage-profiles { border:1px solid #ffffff50; border-radius:30px; padding:10px 24px; }
+.profile-dialog {
+  margin:auto; width:min(640px,94vw); max-height:90vh; overflow:auto;
+  border:1px solid #ffffff26; border-radius:24px; background:#18181d;
+  color:#fafafa; padding:clamp(16px,4vw,30px);
+}
+.profile-dialog::backdrop { background:#000b; }
+.profile-dialog form, .profile-dialog label { display:grid; gap:16px; }
+.profile-dialog label { gap:7px; font-size:14px; }
+.profile-dialog section, .profile-dialog footer, .profile-dialog label:has([type=checkbox]) {
+  display:flex; align-items:center; gap:14px;
+}
+.profile-dialog section label { flex:1; min-width:0; }
+.profile-dialog .profile-avatar-lg { width:76px; height:76px; }
+.profile-dialog input:not([type=checkbox]), .profile-dialog select {
+  width:100%; min-width:0; color:inherit; font:inherit; background:#25252b;
+  border:1px solid #ffffff24; border-radius:10px; padding:12px;
+}
+.profile-dialog fieldset { border:none; padding:0; }
+.profile-dialog footer { justify-content:flex-end; }
+.profile-dialog button[type=submit] {
+  background:#eeeaff; color:#181526; border-radius:24px; padding:11px 24px; font-weight:600;
+}
+.avatar-options { display:flex; flex-wrap:wrap; gap:8px; max-height:190px; overflow:auto; padding:3px; }
+.avatar-options button { padding:2px; border:2px solid transparent; border-radius:50%; }
+.avatar-options button:is(:hover,[aria-pressed=true]) { border-color:#bda4ff; }
+.avatar-options img { display:block; width:48px; height:48px; object-fit:cover; border-radius:50%; }

@@ -586,21 +586,126 @@ async fn ensure_supabase_client(state: &AppState) -> Result<(SupabaseClient, Ser
 #[tauri::command]
 async fn refresh_profile_avatars(state: State<'_, AppState>) -> Result<Vec<NuvioProfile>, String> {
     let (client, _) = ensure_supabase_client(&state).await?;
-    let remote = client.pull_profiles().await.map_err(|e| e.to_string())?;
-    let mut profiles = load_profiles_inner(&state.kv);
-    for profile in &mut profiles {
-        if let Some(updated) = remote.iter().find(|p| {
-            p.user_id == profile.user_id
-                && p.id == profile.id
-                && p.profile_index == profile.profile_index
-        }) {
-            profile.avatar_url.clone_from(&updated.avatar_url);
-            profile.avatar_id.clone_from(&updated.avatar_id);
-            profile.avatar_color_hex.clone_from(&updated.avatar_color_hex);
+    let mut profiles = client
+        .pull_profiles()
+        .await
+        .map_err(|_| "Erro ao carregar perfis")?;
+    let locks: Vec<Value> = client
+        .rpc("sync_pull_profile_locks", &serde_json::json!({}))
+        .await
+        .map_err(|_| "Não foi possível consultar os bloqueios")?;
+    for p in &mut profiles {
+        if let Some(lock) = locks.iter().find(|l| l["profile_index"] == p.profile_index) {
+            p.pin_enabled = lock["pin_enabled"].as_bool().ok_or("Bloqueio inválido")?;
         }
     }
     save_profiles_inner(&state.kv, &profiles)?;
     Ok(profiles)
+}
+
+#[tauri::command]
+async fn profile_avatars(state: State<'_, AppState>) -> Result<Value, String> {
+    let (client, _) = ensure_supabase_client(&state).await?;
+    client
+        .rpc("get_avatar_catalog", &serde_json::json!({}))
+        .await
+        .map_err(|_| "Catálogo indisponível".into())
+}
+
+async fn check_profile(
+    state: State<'_, AppState>,
+    index: i32,
+    pin: Option<String>,
+) -> Result<Vec<NuvioProfile>, String> {
+    let profiles = refresh_profile_avatars(state.clone()).await?;
+    let p = profiles
+        .iter()
+        .find(|p| p.profile_index == index)
+        .ok_or("Perfil indisponível")?;
+    if p.pin_enabled {
+        let pin = pin.ok_or("PIN_REQUIRED")?;
+        let (client, _) = ensure_supabase_client(&state).await?;
+        let result: Value = client
+            .rpc(
+                "verify_profile_pin",
+                &serde_json::json!({"p_profile_id": index, "p_pin": pin}),
+            )
+            .await
+            .map_err(|_| "Erro ao verificar PIN")?;
+        let row = result.get(0).unwrap_or(&result);
+        if row["unlocked"] != true {
+            let wait = row["retry_after_seconds"].as_u64().unwrap_or(0);
+            return Err(if wait > 0 {
+                format!("Tente novamente em {wait} s")
+            } else {
+                "PIN incorreto".into()
+            });
+        }
+    }
+    Ok(profiles)
+}
+
+#[tauri::command]
+async fn edit_profile(
+    state: State<'_, AppState>,
+    profile_index: i32,
+    pin: Option<String>,
+    changes: Option<Value>,
+) -> Result<Vec<NuvioProfile>, String> {
+    use serde_json::json;
+    let mut profiles = check_profile(state.clone(), profile_index, pin.clone()).await?;
+    let Some(data) = changes else {
+        return Ok(profiles);
+    };
+    let (client, _) = ensure_supabase_client(&state).await?;
+    if let Some(new_pin) = data["newPin"].as_str() {
+        let mut params = json!({"p_profile_id": profile_index});
+        if let Some(old) = pin {
+            params["p_current_pin"] = json!(old);
+        }
+        let method = if new_pin.is_empty() {
+            "clear_profile_pin"
+        } else {
+            if new_pin.len() != 4 || !new_pin.bytes().all(|c| c.is_ascii_digit()) {
+                return Err("Use quatro dígitos".into());
+            }
+            params["p_pin"] = json!(new_pin);
+            "set_profile_pin"
+        };
+        client
+            .rpc::<Value>(method, &params)
+            .await
+            .map_err(|_| "Não foi possível alterar o PIN")?;
+    } else {
+        let p = profiles
+            .iter_mut()
+            .find(|p| p.profile_index == profile_index)
+            .ok_or("Perfil indisponível")?;
+        let name = data["name"].as_str().unwrap_or("").trim();
+        if name.is_empty() {
+            return Err("Informe o nome".into());
+        }
+        p.name = name.into();
+        p.avatar_id = data["avatar_id"].as_str().map(String::from);
+        p.avatar_url = data["avatar_url"].as_str().map(String::from);
+        p.uses_primary_addons = data["uses_primary_addons"]
+            .as_bool()
+            .unwrap_or(p.uses_primary_addons);
+        let rows: Vec<_> = profiles.iter().map(|p| json!({
+            "profile_index":p.profile_index,"name":p.name,"avatar_id":p.avatar_id,"avatar_url":p.avatar_url,
+            "avatar_color_hex":p.avatar_color_hex,"uses_primary_addons":p.uses_primary_addons,
+            "uses_primary_plugins":p.uses_primary_plugins,"profile_background_id":p.profile_background_id,
+            "profile_background_url":p.profile_background_url
+        })).collect();
+        client
+            .rpc::<Value>(
+                "sync_push_profiles",
+                &json!({"p_profiles":rows,"p_client_max_profiles":6}),
+            )
+            .await
+            .map_err(|_| "Erro ao salvar perfil")?;
+    }
+    refresh_profile_avatars(state).await
 }
 
 #[tauri::command]
@@ -867,7 +972,9 @@ async fn configure_server(
 async fn select_profile(
     state: State<'_, AppState>,
     profile_index: i32,
+    pin: Option<String>,
 ) -> Result<Vec<StoredAddon>, String> {
+    check_profile(state.clone(), profile_index, pin).await?;
     state
         .kv
         .namespace("profiles")
@@ -3732,6 +3839,8 @@ pub fn run() {
             save_profile_backup_file,
             get_auth_status,
             refresh_profile_avatars,
+            profile_avatars,
+            edit_profile,
             simkl::simkl_status,
             simkl::simkl_action,
             mdblist_lib::mdblist_library_sync,
