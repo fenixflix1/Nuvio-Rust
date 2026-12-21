@@ -645,6 +645,14 @@ function navigateBackTab(fallbackTab = 'home') {
 }
 
 function handleBackNavigation() {
+  if (isAndroidWebView()) {
+    const modal = document.querySelector('.android-editor[open], .pin-pad[open]');
+    if (modal) { modal.close(); return; }
+    if (managingProfiles && document.querySelector('#view-profiles.active')) {
+      manageButton.click();
+      return;
+    }
+  }
   const episodeActions = document.getElementById('episode-actions');
   if (episodeActions.open) {
     episodeActions.close();
@@ -892,6 +900,19 @@ document.getElementById('btn-device-link').addEventListener('click', async () =>
 
 document.getElementById('btn-device-link-cancel').addEventListener('click', cancelDeviceLink);
 
+const compactAuth = matchMedia('(max-width: 720px), (hover: none) and (pointer: coarse)');
+function positionAuthOptions() {
+  const bar = document.querySelector('.auth-server-bar');
+  const menu = document.getElementById('server-menu-dropdown');
+  const lang = document.getElementById('btn-auth-lang');
+  const server = document.getElementById('auth-server-pill');
+  menu.classList.add('hidden');
+  if (compactAuth.matches) menu.prepend(lang, server);
+  else bar.prepend(lang, server);
+}
+compactAuth.addEventListener('change', positionAuthOptions);
+positionAuthOptions();
+
 document.getElementById('btn-server-menu').addEventListener('click', (e) => {
   e.stopPropagation();
   document.getElementById('server-menu-dropdown').classList.toggle('hidden');
@@ -1046,12 +1067,16 @@ async function loadPicker(status) {
 
 function profileDialog(title, content, action) {
   const dialog = document.createElement('dialog');
-  dialog.className = 'profile-dialog';
-  dialog.innerHTML = `<form><h2>${esc(title)}</h2>${content}
+  const android = isAndroidWebView();
+  dialog.className = android ? 'profile-dialog android-editor' : 'profile-dialog';
+  const back = android ? `<button type="button" class="editor-back" aria-label="Voltar">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5m7-7-7 7 7 7"/></svg></button>` : '';
+  dialog.innerHTML = `<form><h2${android ? ' tabindex="-1" autofocus' : ''}>${back}${esc(title)}</h2>${content}
     <footer><button type="button" class="btn-ghost">Cancelar</button>
     <button type="submit" class="btn-primary">${esc(action)}</button></footer></form>`;
   document.body.append(dialog);
   const form = dialog.querySelector('form');
+  form.querySelector('.editor-back')?.addEventListener('click', () => dialog.close());
   form.querySelector('footer button').onclick = () => dialog.close();
   const done = new Promise(resolve => {
     form.onsubmit = event => {
@@ -1068,19 +1093,67 @@ function profileDialog(title, content, action) {
 }
 
 const pinField = '<input type="password" name="pin" required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="4 dígitos" autofocus>';
+function enterProfilePin(name, error) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'pin-pad';
+  dialog.setAttribute('aria-labelledby', 'pin-title pin-owner');
+  dialog.innerHTML = `
+    <h2 id="pin-title">Digite o PIN</h2>
+    <div id="pin-owner">${esc(name)}</div>
+    <div class="pin-dots" aria-live="polite">${'<i></i>'.repeat(4)}</div>
+    ${error ? '<p role="alert">PIN incorreto</p>' : ''}
+    <div class="pin-keys">
+      ${[1,2,3,4,5,6,7,8,9,0].map(n => `<button data-key="${n}">${n}</button>`).join('')}
+      <button data-key="Backspace" aria-label="Apagar último dígito">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M8 3h13q2 0 2 2v14q0 2-2 2H8q-1 0-2-1L1 12l5-8q1-1 2-1Z"/>
+        <path d="m10 8 8 8m0-8-8 8" stroke="#222" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>`;
+  document.body.append(dialog);
+  return new Promise(resolve => {
+    let value = '';
+    const dots = dialog.querySelector('.pin-dots');
+    function press(key) {
+      if (!dialog.open) return;
+      if (key === 'Backspace') value = value.slice(0, -1);
+      else if (/^[0-9]$/.test(key)) value += key;
+      else return;
+      [...dots.children].forEach((dot, i) => dot.classList.toggle('filled', i < value.length));
+      dots.setAttribute('aria-label', value.length + ' de 4');
+      if (value.length === 4) dialog.close('submit');
+    }
+    dialog.onclick = e => {
+      if (e.target === dialog) {
+        const r = dialog.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+      } else press(e.target.closest('button')?.dataset.key);
+    };
+    dialog.onkeydown = e => {
+      e.stopPropagation();
+      if (!e.repeat) press(e.key);
+    };
+    dialog.onclose = () => {
+      dialog.remove();
+      resolve(dialog.returnValue === 'submit' ? value : null);
+    };
+    dialog.showModal();
+  });
+}
+
 async function withProfilePin(profile, operation) {
   let locked = profile.pin_enabled;
+  let incorrect = false;
   for (;;) {
     let pin = null;
     if (locked) {
-      const data = await profileDialog('PIN de ' + profile.name, pinField, 'Continuar').done;
-      if (!data) return;
-      pin = data.get('pin');
+      pin = await enterProfilePin(profile.name, incorrect);
+      if (!pin) return;
     }
     try {
       return { result: await operation(pin), pin };
     } catch (error) {
-      if (String(error) !== 'PIN_REQUIRED') throw error;
+      incorrect = String(error) === 'PIN incorreto';
+      if (!incorrect && String(error) !== 'PIN_REQUIRED') throw error;
       locked = true;
     }
   }
@@ -1093,13 +1166,37 @@ async function editProfile(profile) {
   if (!access) return;
   const p = access.result.find(row => row.profile_index === profileIndex);
   let avatarId = p.avatar_id;
-  const { form, done } = profileDialog('Editar perfil', `
+  const options = `<div class="avatar-options">${avatarCatalog.map((a,i) => `<button type="button" data-index="${i}" aria-pressed="${a.id === avatarId}"><img referrerpolicy="no-referrer" src="${esc(a.url)}" alt="${esc(a.display_name || 'Avatar')}"></button>`).join('') || 'Catálogo indisponível'}</div>`;
+  const android = isAndroidWebView();
+  const editor = android ? `
+    <article>
+      <section>
+        <div class="profile-avatar-lg" style="background:${esc(p.avatar_color_hex || '#1E88E5')}">${profileAvatarHtml(p, p.name)}</div>
+        <div class="editor-summary"><strong></strong><span></span><span></span></div>
+      </section>
+      <input aria-label="Nome" name="name" required value="${esc(p.name)}">
+      <label class="editor-addons">
+        <span>Usar addons do perfil principal<small>Compartilhe os addons do perfil principal em vez de manter uma lista separada.</small></span>
+        <input role="switch" type="checkbox" name="addons" ${p.uses_primary_addons ? 'checked' : ''} ${profileIndex === 1 ? 'disabled' : ''}>
+      </label>
+    </article>
+    <article>
+      <strong>URL da foto personalizada</strong>
+      <small>Cole o link de uma imagem ou deixe em branco para usar o catálogo de avatares.</small>
+      <input aria-label="URL da foto personalizada" type="url" name="url" pattern="https?://.+" placeholder="https://" value="${esc(p.avatar_url || '')}">
+    </article>
+    <article>
+      <strong>Escolha um avatar</strong>
+      <small>Selecione um avatar para este perfil.</small>
+      ${options}
+    </article>` : `
     <section><div class="profile-avatar-lg">${profileAvatarHtml(p, p.name)}</div>
       <label>Nome<input name="name" required value="${esc(p.name)}"></label></section>
     <label><input type="checkbox" name="addons" ${p.uses_primary_addons ? 'checked' : ''} ${profileIndex === 1 ? 'disabled' : ''}> Usar addons do perfil principal</label>
     <label>URL da foto personalizada<input type="url" name="url" pattern="https?://.+" placeholder="https://" value="${esc(p.avatar_url || '')}"></label>
     <strong>Escolha um avatar</strong>
-    <div class="avatar-options">${avatarCatalog.map((a,i) => `<button type="button" data-index="${i}" aria-pressed="${a.id === avatarId}"><img referrerpolicy="no-referrer" src="${esc(a.url)}" alt="${esc(a.display_name || 'Avatar')}"></button>`).join('') || 'Catálogo indisponível'}</div>
+    ${options}`;
+  const { form, done } = profileDialog('Editar perfil', `${editor}
     <label>Bloqueio do perfil<select name="lock">
       <option value="">${p.pin_enabled ? 'Manter PIN atual' : 'Sem PIN'}</option>
       <option value="set">${p.pin_enabled ? 'Alterar PIN' : 'Criar PIN'}</option>
@@ -1107,7 +1204,20 @@ async function editProfile(profile) {
     </select></label>
     <fieldset hidden disabled><label>Novo PIN${pinField}</label><label>Confirmar PIN${pinField.replace('name="pin"', 'name="confirm"')}</label></fieldset>`, 'Salvar');
   const fields = form.elements;
+  function syncSummary() {
+    if (!android) return;
+    const [name, status, photo] = form.querySelector('.editor-summary').children;
+    name.textContent = fields.name.value;
+    status.textContent = `Perfil ${profileIndex}  |  Addons principais ${fields.addons.checked ? 'ativos' : 'inativos'}`;
+    photo.textContent = fields.url.value ? 'Foto personalizada selecionada.' :
+      avatarId ? 'Avatar do catálogo selecionado.' : 'Sem foto personalizada.';
+  }
+  if (android) {
+    syncSummary();
+    form.addEventListener('input', syncSummary);
+  }
   const preview = () => {
+    syncSummary();
     form.querySelector('.profile-avatar-lg').innerHTML = profileAvatarHtml({
       avatar_id: avatarId, avatar_url: fields.url.value
     }, fields.name.value);
@@ -1145,10 +1255,22 @@ async function editProfile(profile) {
   showToast('Perfil salvo');
 }
 
+function profileIcon(edit = false) {
+  const path = edit
+    ? 'M4 16.5 15 5.5 18.5 9 7.5 20H4zM16.5 4l1.4-1.4a1 1 0 0 1 1.4 0l2.1 2.1a1 1 0 0 1 0 1.4L20 7.5z'
+    : 'M17 8V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 8V6a3 3 0 0 1 6 0v2zm3 5a2 2 0 1 1 0 4 2 2 0 0 1 0-4';
+  return `<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" role="img" aria-label="${edit ? 'Editar' : 'Protegido por PIN'}"><path d="${path}"/></svg>`;
+}
+
 function renderProfilePicker(profiles) {
   manageButton.hidden = !authState.signed_in;
   manageButton.textContent = managingProfiles ? 'Concluído' : 'Gerenciar perfis';
-  document.querySelector('.profiles-heading').textContent = managingProfiles ? 'Gerenciar perfis' : 'Quem está assistindo?';
+  const android = isAndroidWebView();
+  if (android) {
+    document.querySelector('.profiles-shell').classList.add('android-picker');
+    manageButton.setAttribute('aria-pressed', String(managingProfiles));
+  }
+  document.querySelector('.profiles-heading').textContent = managingProfiles && !android ? 'Gerenciar perfis' : 'Quem está assistindo?';
   const grid = document.getElementById('profiles-grid');
   if (!profiles.length) {
     grid.innerHTML = '<button class="btn-ghost">Recarregar perfis</button>';
@@ -1157,10 +1279,11 @@ function renderProfilePicker(profiles) {
   }
   grid.innerHTML = profiles.map((p) => `
     <button class="profile-card" data-profile-index="${p.profile_index}">
-      <div class="profile-avatar-lg" style="background:${esc(p.avatar_color_hex || '#1E88E5')}">
-        ${profileAvatarHtml(p, p.name || 'P')}
+      <div class="profile-photo" style="--avatar-color:${esc(avatarCatalog.find(a => a.id === p.avatar_id)?.bg_color || p.avatar_color_hex || '#1E88E5')}">
+        <div class="profile-avatar-lg">${profileAvatarHtml(p, p.name || 'P')}</div>
+        ${managingProfiles || p.pin_enabled ? `<div class="profile-badge${managingProfiles ? ' editing' : ''}">${profileIcon(managingProfiles)}</div>` : ''}
       </div>
-      <span>${managingProfiles ? "✎ " : ""}${p.pin_enabled ? "🔒 " : ""}${esc(p.name || `Perfil ${p.profile_index}`)}</span>
+      <span>${esc(p.name || `Perfil ${p.profile_index}`)}</span>
     </button>
   `).join('');
 
@@ -1357,8 +1480,8 @@ function updateProfileUi() {
       return `
         <button class="switcher-row${isActive ? ' active' : ''}" data-switch-idx="${p.profile_index}" type="button">
           <span class="mini-avatar" style="background:${esc(p.avatar_color_hex || '#1E88E5')}">${avatar}</span>
-          <span class="switcher-name">${p.pin_enabled ? "🔒 " : ""}${esc(label)}</span>
-          ${isActive ? '<span class="switcher-check" aria-hidden="true">✓</span>' : ''}
+          <span class="switcher-name">${esc(label)}</span>
+          ${isActive ? '<span class="switcher-check" aria-hidden="true">✓</span>' : p.pin_enabled ? profileIcon() : ''}
         </button>
       `;
     }).join('')
@@ -8865,16 +8988,24 @@ const libraryCloudState = {
   reqId: 0,
 };
 
+function libraryStyleKey() {
+  return isAndroidWebView() || isMobileLayout() ? 'mobile_library_style' : 'library_style';
+}
+
+// Os valores antigos são invertidos: "mobile" = Clássico, "classic" = Simkl.
 function isLibraryMobileMode() {
-  return (appSettings?.library_style || 'mobile') !== 'classic';
+  const key = libraryStyleKey();
+  return (appSettings?.[key] || (key === 'library_style' ? 'mobile' : 'classic')) !== 'classic';
 }
 
 function syncLibraryStyleUi() {
   const mobileMode = isLibraryMobileMode();
   document.body.classList.toggle('library-mobile-mode', mobileMode);
+  const select = document.getElementById('set-library-style');
+  if (select) select.value = mobileMode ? 'mobile' : 'classic';
   const styleBtn = document.getElementById('btn-library-style');
   if (styleBtn) {
-    const isClassic = (appSettings?.library_style || 'mobile') === 'classic';
+    const isClassic = !mobileMode;
     styleBtn.textContent = isClassic ? 'Modo: Simkl' : 'Modo: Clássico';
     styleBtn.classList.toggle('is-classic', isClassic);
     styleBtn.title = isClassic
@@ -9665,8 +9796,8 @@ document.getElementById('btn-library-layout')?.addEventListener('click', () => {
 });
 
 document.getElementById('btn-library-style')?.addEventListener('click', async () => {
-  const nextStyle = (appSettings?.library_style || 'mobile') === 'classic' ? 'mobile' : 'classic';
-  await persistSettingsPatch({ library_style: nextStyle });
+  const nextStyle = isLibraryMobileMode() ? 'classic' : 'mobile';
+  await persistSettingsPatch({ [libraryStyleKey()]: nextStyle });
   syncLibraryStyleUi();
   renderFilteredLibrary();
 });
@@ -10398,7 +10529,7 @@ function renderFilteredLibrary() {
   grid.className = 'library-shelves';
 
   // Modo Simkl (library_style === 'classic'): seções por status (Assistindo, Planejando, Concluído…).
-  // Modo Clássico (padrão, library_style === 'mobile'): Filmes / Séries como no NuvioMobile-Enhanced.
+  // Modo Clássico (library_style === 'mobile'): Filmes / Séries como no NuvioMobile-Enhanced.
   if (!libMobileMode && source !== 'mdblist' && typeof renderLibraryStatusSections === 'function') {
     grid.innerHTML = renderLibraryStatusSections(items, {
       containerClass,
@@ -10598,8 +10729,6 @@ function applySettingsToUi(s, patch = null) {
 
   document.getElementById('set-nav-style').value = s.nav_style || 'sidebar';
   document.getElementById('set-nav-mode').value = s.nav_mode || 'adaptive';
-  const libStyleEl = document.getElementById('set-library-style');
-  if (libStyleEl) libStyleEl.value = s.library_style || 'mobile';
   syncLibraryStyleUi();
   syncLiveTvVisibility(s.live_tv_enabled);
   document.getElementById('set-show-hero').checked = s.show_hero !== false;
@@ -10797,7 +10926,8 @@ function syncLiveTvVisibility(enabled) {
 ].forEach(([elId, key, prop]) => {
   document.getElementById(elId)?.addEventListener('change', async (e) => {
     if (key === 'live_tv_enabled') syncLiveTvVisibility(e.target.checked);
-    await persistSettingsPatch({ [key]: e.target[prop] });
+    const settingKey = key === 'library_style' ? libraryStyleKey() : key;
+    await persistSettingsPatch({ [settingKey]: e.target[prop] });
     if (key === 'show_hero') renderHero();
     if (key === 'blur_unwatched_episodes') renderContinueWatchingRow();
     if (key === 'library_style') {

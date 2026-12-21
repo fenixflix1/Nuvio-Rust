@@ -370,9 +370,11 @@ struct DesktopSettings {
     /// "horizontal" (cartões) ou "list" (lista) para os episódios.
     #[serde(default = "default_episode_card_style")]
     episode_card_style: String,
-    /// "mobile" (igual Android / NuvioMobile) ou "classic" (clássico desktop).
+    /// Valores legados: "mobile" exibe Clássico, "classic" exibe Simkl.
     #[serde(default = "default_library_style")]
     library_style: String,
+    #[serde(default)]
+    mobile_library_style: Option<String>,
 }
 
 impl Default for DesktopSettings {
@@ -439,6 +441,7 @@ impl Default for DesktopSettings {
             detail_hidden_sections: Vec::new(),
             episode_card_style: default_episode_card_style(),
             library_style: default_library_style(),
+            mobile_library_style: None,
         }
     }
 }
@@ -980,6 +983,9 @@ async fn select_profile(
         .namespace("profiles")
         .put_int("active_index", i64::from(profile_index))
         .map_err(|e| e.to_string())?;
+
+    let settings = load_settings_inner(&state.kv);
+    nuvio_core::storage::dns::configure(&settings.dns_provider, &settings.dns_custom);
 
     let effective_profile_id = resolve_effective_profile_id(&state.kv, profile_index);
 
