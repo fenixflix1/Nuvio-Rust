@@ -166,8 +166,23 @@ pub struct PluginStreamResult {
     pub title: Option<String>,
     pub url: String,
     pub quality: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_stream_headers")]
     pub headers: HashMap<String, String>,
+}
+
+fn deserialize_stream_headers<'de, D>(deserializer: D) -> std::result::Result<HashMap<String, String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+    Ok(value.as_object().into_iter().flat_map(|map| map.iter()).filter_map(|(key, value)| {
+        let text = match value {
+            serde_json::Value::String(text) => text.clone(),
+            serde_json::Value::Number(_) | serde_json::Value::Bool(_) => value.to_string(),
+            _ => return None,
+        };
+        Some((key.clone(), text))
+    }).collect())
 }
 
 enum HostEvent {
@@ -455,6 +470,10 @@ var cheerio = {
 };
 var module = { exports: {} };
 var exports = module.exports;
+var require = function(name) {
+  if (name === "cheerio" || name === "cheerio-without-node-native" || name === "react-native-cheerio") return cheerio;
+  throw new Error("Module '" + name + "' is not available in the plugin runtime");
+};
 "##;
 
 /// High-speed QuickJS plugin runtime backed by `rquickjs` + async Tokio event loop.
@@ -551,7 +570,7 @@ impl PluginRuntime {
 (function() {
   var fn = (typeof module !== "undefined" && module.exports && typeof module.exports.onSettings === "function")
     ? module.exports.onSettings
-    : (typeof onSettings === "function" ? onSettings : null);
+    : (globalThis.__plugin_on_settings || (typeof globalThis.onSettings === "function" ? globalThis.onSettings : null));
   if (!fn) {
     __capture_result("[]");
     return;
@@ -590,11 +609,11 @@ impl PluginRuntime {
     ) -> Result<Vec<PluginStreamResult>> {
         let call_script = r#"
 (function() {
-  var fn = (typeof getStreams === "function")
-    ? getStreams
+  var fn = (typeof globalThis.__plugin_get_streams === "function")
+    ? globalThis.__plugin_get_streams
     : (module && module.exports && typeof module.exports.getStreams === "function")
       ? module.exports.getStreams
-      : null;
+      : (typeof globalThis.getStreams === "function" ? globalThis.getStreams : null);
   if (!fn) {
     __capture_result("[]");
     return;
@@ -603,7 +622,7 @@ impl PluginRuntime {
   var res = fn(a.tmdbId, a.mediaType, a.season, a.episode);
   if (res && typeof res.then === "function") {
     res.then(function(list) { __capture_result(JSON.stringify(list || [])); })
-       .catch(function() { __capture_result("[]"); });
+       .catch(function(err) { __capture_result(JSON.stringify({ __plugin_error: String(err) + (err && err.stack ? "\n" + err.stack : "") })); });
   } else {
     __capture_result(JSON.stringify(res || []));
   }
@@ -619,7 +638,14 @@ impl PluginRuntime {
             exec_opts,
             call_script,
         )?;
-        let streams: Vec<PluginStreamResult> = serde_json::from_str(&raw).unwrap_or_default();
+        let value: serde_json::Value = serde_json::from_str(&raw)?;
+        if let Some(error) = value.get("__plugin_error").and_then(|v| v.as_str()) {
+            return Err(PluginError::Js(error.to_string()));
+        }
+        // A single malformed entry must not discard valid streams from the same provider.
+        let streams = value.as_array().into_iter().flatten().filter_map(|entry| {
+            serde_json::from_value::<PluginStreamResult>(entry.clone()).ok()
+        }).filter(|stream| !stream.url.trim().is_empty()).collect();
         Ok(streams)
     }
 
@@ -659,7 +685,10 @@ impl PluginRuntime {
         ctx.with(|qctx| -> Result<()> {
             register_host_functions(&qctx, Rc::clone(&host))?;
             eval_qjs(&qctx, JS_POLYFILL)?;
-            eval_qjs(&qctx, code)?;
+            // Keep provider declarations local, as in the original Nuvio runtime.
+            // A provider may declare its own `const cheerio` alongside the host bridge.
+            let wrapped = format!("(function() {{\n{code}\n; if (typeof getStreams === 'function') globalThis.__plugin_get_streams = getStreams;\nif (typeof onSettings === 'function') globalThis.__plugin_on_settings = onSettings;\n}})();");
+            eval_qjs(&qctx, &wrapped)?;
             eval_qjs(&qctx, call_script)?;
             Ok(())
         })?;
@@ -1222,6 +1251,42 @@ fn error_json(url: &str, err: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn supports_local_cheerio_imports() {
+        let code = r#"
+            const cheerio = require('cheerio-without-node-native');
+            const $ = cheerio.load('<a href="https://example.test/video">Watch</a>');
+            module.exports.getStreams = () => [{url: $('a').attr('href')}];
+        "#;
+        let args = PluginCallArgs {
+            tmdb_id: "550".into(), media_type: "movie".into(), season: None, episode: None,
+        };
+        let streams = PluginRuntime::execute_sync(code, "test", "{}", "", &args).unwrap();
+        assert_eq!(streams[0].url, "https://example.test/video");
+    }
+
+    #[test]
+    fn keeps_valid_streams_when_another_entry_is_invalid() {
+        let args = PluginCallArgs {
+            tmdb_id: "550".into(), media_type: "movie".into(), season: None, episode: None,
+        };
+        let code = "function getStreams() { return [{title:'missing URL'}, {url:'https://cdn.example/video.m3u8', headers:null}]; }";
+        let streams = PluginRuntime::execute_sync(code, "test", "{}", "", &args).unwrap();
+        assert_eq!(streams.len(), 1);
+        assert_eq!(streams[0].url, "https://cdn.example/video.m3u8");
+    }
+
+    #[test]
+    fn reports_rejected_plugin_promises() {
+        let args = PluginCallArgs {
+            tmdb_id: "550".into(), media_type: "movie".into(), season: None, episode: None,
+        };
+        let code = "async function getStreams() { throw new Error('provider failed'); }";
+        let result = PluginRuntime::execute_sync(code, "test", "{}", "", &args);
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("provider failed"), "{error}");
+    }
 
     #[test]
     fn executes_js_plugin_with_cheerio_dom_bridge() {

@@ -3111,13 +3111,13 @@ img.meta-badge-logo { width: auto; }
 .streams-active-scrapers {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   flex-shrink: 0;
 }
 .active-scrapers-title {
   font-size: 12px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(255, 255, 255, 0.60);
 }
 .active-scrapers-row {
   display: flex;

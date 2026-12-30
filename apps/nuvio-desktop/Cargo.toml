@@ -16,6 +16,7 @@ flate2 = "1.1"
 nuvio-core = { path = "../../crates/nuvio-core" }
 tauri = { version = "2.12", features = [] }
 tauri-plugin-opener = "2"
+tauri-plugin-deep-link = "2"
 flate2 = "1.1"
 serde.workspace = true
 serde_json.workspace = true
@@ -31,3 +32,6 @@ jni = "0.21"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 rfd = { version = "0.15", default-features = false, features = ["gtk3"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }

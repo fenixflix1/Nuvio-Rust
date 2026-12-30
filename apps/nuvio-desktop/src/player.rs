@@ -106,6 +106,8 @@ pub struct PlayerMediaInfo {
     pub hwdec: String,
     pub audio_codec: String,
     pub audio_channels: String,
+    pub video_fps: f64,
+    pub video_bitrate: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -212,6 +214,13 @@ include!(concat!(env!("OUT_DIR"), "/embedded_libmpv.rs"));
 
 impl MpvApi {
     fn load() -> Result<Self, String> {
+        // libmpv and its native dependencies can retain worker threads during
+        // shutdown. Keep the library loaded for the process lifetime.
+        static API: std::sync::OnceLock<Result<MpvApi, String>> = std::sync::OnceLock::new();
+        API.get_or_init(Self::load_uncached).clone()
+    }
+
+    fn load_uncached() -> Result<Self, String> {
         let mut candidates: Vec<std::ffi::OsString> = Vec::new();
         if cfg!(target_os = "windows") {
             if let Some(env_path) = std::env::var_os("NUVIO_LIBMPV_PATH")
@@ -960,11 +969,18 @@ impl EmbeddedPlayer {
         let api = MpvApi::load()?;
 
         let handle = create_and_init_mpv(&api, &wid, headers.as_ref(), start_secs, options)?;
-        mpv_cmd(&api, handle, &["loadfile", url, "replace"])?;
+        if let Err(err) = mpv_cmd(&api, handle, &["loadfile", url, "replace"]) {
+            // The session has not been registered yet, so stop() cannot clean
+            // it up on this early return.
+            unsafe { (api.terminate_destroy)(handle) };
+            return Err(err);
+        }
         // Áudio de outra fonte (vídeo 4K de um provedor + áudio pt-BR de outro):
         // o mpv toca a trilha do segundo arquivo/stream junto do vídeo.
         if let Some(audio) = audio_url.map(str::trim).filter(|value| !value.is_empty()) {
-            mpv_cmd(&api, handle, &["audio-add", audio, "select"])?;
+            if mpv_cmd(&api, handle, &["audio-add", audio, "select"]).is_err() {
+                crate::crash_log::note("player: falha ao adicionar áudio separado; mantendo áudio da stream");
+            }
         }
 
         let stop_flag = Arc::new(AtomicBool::new(false));
@@ -1492,7 +1508,10 @@ impl EmbeddedPlayer {
             cache_secs: get_prop_double(api, handle, "demuxer-cache-time"),
             width: get_prop_i64(api, handle, "width"),
             height: get_prop_i64(api, handle, "height"),
-            fps: get_prop_double(api, handle, "estimated-vf-fps"),
+            fps: {
+                let fps = get_prop_double(api, handle, "estimated-vf-fps");
+                if fps > 0.0 { fps } else { get_prop_double(api, handle, "container-fps") }
+            },
             dropped_frames: get_prop_i64(api, handle, "vo-drop-frame-count"),
             vo: get_prop_string(api, handle, "current-vo"),
             scale: get_prop_string(api, handle, "scale"),
@@ -1748,6 +1767,9 @@ fn create_and_init_mpv(
 
     #[cfg(target_os = "linux")]
     let attempts: &[(&str, &str, &str)] = &[
+        // Prefer the X11 software output on Linux. Some GPU video outputs can
+        // crash in the native VO thread before mpv reports an initialization error.
+        ("x11", "auto", "no"),
         ("gpu", "x11egl", "auto"),
         ("gpu", "x11vk", "nvdec-copy"),
         ("gpu", "x11", "auto"),
@@ -1834,6 +1856,7 @@ fn create_and_init_mpv(
         }
         let rc = unsafe { (api.initialize)(handle) };
         if rc >= 0 {
+            crate::crash_log::note(&format!("player: mpv inicializado com vo={vo}, hwdec={hwdec}"));
             return Ok(handle);
         }
         last_err = rc;
@@ -2129,9 +2152,13 @@ const PROP_AUDIO_CHANNELS: u64 = 19;
 const PROP_SECONDARY_SID: u64 = 20;
 const PROP_SECONDARY_SUB_TEXT: u64 = 21;
 const PROP_SECONDARY_SUB_START: u64 = 22;
+const PROP_VIDEO_FPS: u64 = 23;
+const PROP_VIDEO_BITRATE: u64 = 24;
 
 fn observe_player_properties(api: &MpvApi, handle: *mut c_void) {
     let observed: &[(u64, &str, c_int)] = &[
+        (PROP_VIDEO_FPS, "container-fps", MPV_FORMAT_DOUBLE),
+        (PROP_VIDEO_BITRATE, "video-bitrate", MPV_FORMAT_DOUBLE),
         (PROP_TRACK_LIST, "track-list", MPV_FORMAT_NONE),
         (PROP_AID, "aid", MPV_FORMAT_NONE),
         (PROP_SID, "sid", MPV_FORMAT_NONE),
@@ -2269,6 +2296,8 @@ impl Default for CachedPlayerState {
                 hwdec: String::new(),
                 audio_codec: String::new(),
                 audio_channels: String::new(),
+                video_fps: 0.0,
+                video_bitrate: 0.0,
             },
             reference_id: 0,
             reference_text: String::new(),
@@ -2334,6 +2363,14 @@ impl CachedPlayerState {
             }
             PROP_VIDEO_W => {
                 self.media_info.width = prop_event_i64(prop);
+                flags.discrete = true;
+            }
+            PROP_VIDEO_FPS => {
+                self.media_info.video_fps = prop_event_double(prop);
+                flags.discrete = true;
+            }
+            PROP_VIDEO_BITRATE => {
+                self.media_info.video_bitrate = prop_event_double(prop);
                 flags.discrete = true;
             }
             PROP_VIDEO_H => {

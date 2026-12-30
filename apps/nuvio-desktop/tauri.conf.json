@@ -1,8 +1,14 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Nuvio",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "identifier": "tv.nuvio.desktop.rust",
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["nuvio-rust"] },
+      "mobile": [{ "scheme": ["nuvio-rust"], "appLink": false }]
+    }
+  },
   "build": {
     "frontendDist": "./ui"
   },

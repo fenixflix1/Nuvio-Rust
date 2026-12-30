@@ -51,6 +51,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri_plugin_deep_link::DeepLinkExt;
+
+#[tauri::command]
+fn party_opened_links(app: AppHandle) -> Vec<String> {
+    app.deep_link().get_current().ok().flatten().unwrap_or_default()
+        .into_iter().map(|url| url.to_string()).collect()
+}
 
 const HOME_CATALOG_FRESH_SECS: u64 = 900;
 const HOME_CATALOG_CACHE_TTL_SECS: u64 = 24 * 3600;
@@ -2029,21 +2036,48 @@ async fn install_app_update(
     Ok(())
 }
 
-/// Progressively fetches streams from every supporting addon and active JS scraper in parallel,
-/// emitting `streams:addon` as each provider responds and `streams:active_scrapers` while scrapers run.
+fn update_stream_search_providers(
+    app: &AppHandle,
+    remaining: &Arc<std::sync::Mutex<Vec<(usize, String)>>>,
+    completed: std::ops::Range<usize>,
+) {
+    let mut providers = remaining.lock().expect("providers lock");
+    providers.retain(|(index, _)| !completed.contains(index));
+    let names: Vec<_> = providers.iter().map(|(_, name)| name.clone()).collect();
+    let _ = app.emit("streams:active_scrapers", names);
+}
+
+fn plugin_tmdb_id(value: &Value) -> Option<String> {
+    let text = match value {
+        Value::String(s) => s.trim().strip_prefix("tmdb:").unwrap_or(s.trim()).to_string(),
+        Value::Number(n) => n.as_u64()?.to_string(),
+        _ => return None,
+    };
+    let number = text.split(':').next()?.parse::<u64>().ok()?;
+    (number > 0).then(|| number.to_string())
+}
+
+fn metadata_tmdb_id(meta: &Value) -> Option<String> {
+    ["moviedb_id", "tmdb_id", "tmdbId"].iter().find_map(|key| plugin_tmdb_id(&meta[*key]))
+}
+
+/// Fetch streams progressively and report which providers are still searching.
 #[tauri::command]
 async fn start_stream_search(
     app: AppHandle,
     state: State<'_, AppState>,
     media_type: String,
     id: String,
-    tmdb_id: Option<String>,
+    tmdb_id: Option<Value>,
     season: Option<i32>,
     episode: Option<i32>,
 ) -> Result<ProgressiveStartAck, String> {
     let addons = load_addons_inner(&state.kv)?;
-    let matching: Vec<AddonManifest> = addons
-        .into_iter()
+    let metadata_addons: Vec<AddonManifest> = addons.iter()
+        .filter(|a| a.enabled)
+        .map(|a| a.manifest.clone())
+        .collect();
+    let matching: Vec<AddonManifest> = addons.into_iter()
         .filter(|a| a.enabled && a.manifest.supports_resource("stream", &media_type, &id))
         .map(|a| a.manifest)
         .collect();
@@ -2064,24 +2098,30 @@ async fn start_stream_search(
         Vec::new()
     };
 
-    let resolved_tmdb = tmdb_id.or_else(|| {
+    let resolved_tmdb = tmdb_id.as_ref().and_then(plugin_tmdb_id).or_else(|| {
         id.strip_prefix("tmdb:")
             .map(|rest| rest.split(':').next().unwrap_or(rest).to_string())
     });
-    let can_resolve_imdb = resolved_tmdb.is_none()
-        && id.starts_with("tt")
-        && !settings.tmdb_api_key.trim().is_empty();
+    let meta_id = id.split(':').next().unwrap_or(&id).to_string();
+    let meta_type = if media_type == "tv" { "series" } else { &media_type }.to_string();
+    let mut metadata_addons: Vec<_> = metadata_addons.into_iter()
+        .filter(|a| a.supports_resource("meta", &meta_type, &meta_id)).collect();
+    // Cinemeta commonly supplies moviedb_id alongside IMDb IDs.
+    metadata_addons.sort_by_key(|a| !a.name.eq_ignore_ascii_case("Cinemeta"));
+    let can_resolve_imdb = resolved_tmdb.is_none() && meta_id.starts_with("tt")
+        && (!metadata_addons.is_empty() || !settings.tmdb_api_key.trim().is_empty());
     let will_run_scrapers = !active_scrapers.is_empty() && (resolved_tmdb.is_some() || can_resolve_imdb);
-
-    let scraper_names: Vec<String> = if will_run_scrapers {
-        active_scrapers.iter().map(|(s, _)| s.name.clone()).collect()
-    } else {
-        Vec::new()
-    };
-    let _ = app.emit("streams:active_scrapers", scraper_names);
 
     let total = matching.len() + if will_run_scrapers { active_scrapers.len() } else { 0 };
     let addon_offset = matching.len();
+    let mut providers: Vec<(usize, String)> = matching.iter().enumerate()
+        .map(|(index, addon)| (index, addon.name.clone())).collect();
+    if will_run_scrapers {
+        providers.extend(active_scrapers.iter().enumerate()
+            .map(|(index, (scraper, _))| (addon_offset + index, scraper.name.clone())));
+    }
+    let _ = app.emit("streams:active_scrapers", providers.iter().map(|(_, name)| name.clone()).collect::<Vec<_>>());
+    let remaining = Arc::new(std::sync::Mutex::new(providers));
 
     let shared_http = state.addons_http.clone();
     tokio::spawn(async move {
@@ -2091,6 +2131,7 @@ async fn start_stream_search(
             let mt = media_type.clone();
             let vid = id.clone();
             let http = shared_http.clone();
+            let rem = Arc::clone(&remaining);
             handles.push(tokio::spawn(async move {
                 if let Ok(streams) = http.fetch_streams(&manifest, &mt, &vid).await
                     && !streams.is_empty()
@@ -2106,43 +2147,56 @@ async fn start_stream_search(
                         },
                     );
                 }
+                update_stream_search_providers(&app_clone, &rem, order..order + 1);
             }));
         }
 
         if will_run_scrapers {
             let app_sc = app.clone();
             let mt_sc = media_type.clone();
-            let id_sc = id.clone();
+            let id_sc = meta_id;
+            let meta_http = shared_http.clone();
+            let meta_kind = meta_type;
             let tmdb_key = settings.tmdb_api_key;
+            let rem_sc = Arc::clone(&remaining);
             handles.push(tokio::spawn(async move {
                 let tid = match resolved_tmdb {
                     Some(t) => Some(t),
                     None if id_sc.starts_with("tt") => {
-                        resolve_imdb_to_tmdb(&id_sc, &mt_sc, &tmdb_key).await
+                        let mut found = None;
+                        for addon in metadata_addons {
+                            if let Ok(Ok(meta)) = tokio::time::timeout(
+                                std::time::Duration::from_secs(4),
+                                meta_http.fetch_meta(&addon, &meta_kind, &id_sc),
+                            ).await
+                                && let Some(tid) = metadata_tmdb_id(&meta)
+                            {
+                                found = Some(tid);
+                                break;
+                            }
+                        }
+                        match found {
+                            Some(tid) => Some(tid),
+                            None => resolve_imdb_to_tmdb(&id_sc, &mt_sc, &tmdb_key).await,
+                        }
                     }
                     None => None,
                 };
                 let Some(tid) = tid else {
-                    let _ = app_sc.emit("streams:active_scrapers", Vec::<String>::new());
+                    update_stream_search_providers(&app_sc, &rem_sc, addon_offset..total);
                     return;
                 };
 
                 // Warm TMDB metadata once in the shared single-flight cache so scrapers share 1 lookup.
                 prefetch_tmdb_for_plugins(&tid, &mt_sc, season, &tmdb_key).await;
 
-                let remaining = Arc::new(std::sync::Mutex::new(
-                    active_scrapers
-                        .iter()
-                        .map(|(s, _)| s.name.clone())
-                        .collect::<Vec<_>>(),
-                ));
                 let mut scraper_handles = Vec::with_capacity(active_scrapers.len());
                 for (s_idx, (scraper, settings_c)) in active_scrapers.into_iter().enumerate() {
                     let app_clone = app_sc.clone();
                     let mt = mt_sc.clone();
                     let tid_c = tid.clone();
                     let key_c = tmdb_key.clone();
-                    let rem_c = Arc::clone(&remaining);
+                    let rem_c = Arc::clone(&rem_sc);
                     scraper_handles.push(tokio::spawn(async move {
                         let res = plugins_repo::run_scraper_for_stream(
                             &scraper,
@@ -2154,6 +2208,9 @@ async fn start_stream_search(
                             &settings_c,
                         )
                         .await;
+                        if let Err(ref err) = res {
+                            eprintln!("[plugins] {}: {}", scraper.id, err);
+                        }
                         if let Ok(list) = res
                             && !list.is_empty()
                         {
@@ -2187,12 +2244,8 @@ async fn start_stream_search(
                                 },
                             );
                         }
-                        let next_active = {
-                            let mut g = rem_c.lock().expect("rem lock");
-                            g.retain(|n| n != &scraper.name);
-                            g.clone()
-                        };
-                        let _ = app_clone.emit("streams:active_scrapers", next_active);
+                        let order = addon_offset + s_idx;
+                        update_stream_search_providers(&app_clone, &rem_c, order..order + 1);
                     }));
                 }
                 for sh in scraper_handles {
@@ -3788,9 +3841,22 @@ pub fn run() {
 
     let _ = tracing_subscriber::fmt::try_init();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    }));
+    builder
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            #[cfg(target_os = "linux")]
+            if let Err(error) = app.deep_link().register_all() {
+                tracing::warn!("Não foi possível registrar o protocolo de convites: {error}");
+            }
             #[cfg(target_os = "android")]
             let paths = {
                 let cfg = app
@@ -3878,6 +3944,7 @@ pub fn run() {
             runtime_metrics,
             trim_memory,
             party::party_create,
+            party_opened_links,
             party::party_join,
             party::party_preview,
             party::party_leave,
@@ -4005,6 +4072,17 @@ mod insights_tests {
         CatalogSection, catalog_items_changed, home_catalog_cache_key, parse_watched_key_item,
     };
     use nuvio_core::integrations::addons::MetaPreview;
+
+    #[test]
+    fn accepts_only_numeric_plugin_tmdb_ids() {
+        use super::{metadata_tmdb_id, plugin_tmdb_id};
+        use serde_json::json;
+        assert_eq!(plugin_tmdb_id(&json!(550)).as_deref(), Some("550"));
+        assert_eq!(plugin_tmdb_id(&json!("tmdb:1396")).as_deref(), Some("1396"));
+        assert_eq!(plugin_tmdb_id(&json!("tt0137523")), None);
+        assert_eq!(plugin_tmdb_id(&json!(0)), None);
+        assert_eq!(metadata_tmdb_id(&json!({"moviedb_id": 550})).as_deref(), Some("550"));
+    }
 
     fn sample_meta(id: &str, name: &str) -> MetaPreview {
         MetaPreview {

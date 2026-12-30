@@ -1002,6 +1002,10 @@ async function switchToProfile(idx, fromPicker) {
       refreshPluginsState(),
       refreshContinueWatching(),
     ]);
+    if (authState.signed_in) {
+      partyInviteReady = true;
+      await processPartyInvite();
+    }
   } catch (error) {
     showToast(String(error));
   } finally {
@@ -5132,7 +5136,7 @@ function renderActiveScrapersRow() {
   const prevScroll = document.getElementById('active-scrapers-carousel')?.scrollLeft || 0;
   el.classList.remove('hidden');
   el.innerHTML = `
-    <div class="active-scrapers-title">Scrapers ativos (${activeScrapers.length})</div>
+    <div class="active-scrapers-title">Scrapers ativos</div>
     <div class="active-scrapers-row" id="active-scrapers-carousel">
       ${activeScrapers.map((name) => `<span class="scraper-shimmer-chip">${esc(name)}</span>`).join('')}
     </div>
@@ -5220,14 +5224,7 @@ function renderStreamsView(ctx, stillSearching) {
         <div class="stream-group-cards">${cardsHtml}</div>
       </div>
     `;
-  }).join('') + (stillSearching && activeScrapers.length
-    ? activeScrapers
-      .filter((name) => !visibleGroups.some((g) => g.addon_name.toLowerCase() === String(name).toLowerCase()))
-      .map((name) => `
-      <div class="stream-group-block stream-group-pending">
-        <div class="stream-group-header"><span>${esc(name)}</span><span class="stream-group-searching">Buscando…</span></div>
-      </div>`).join('')
-    : '');
+  }).join('');
 
   const formatAudioOptionLabel = (group, stream) => {
     const head = ((stream.name || stream.title || '').split('\n')[0] || '').trim();
@@ -5429,6 +5426,48 @@ let playerCurrentPaused = false;
 let playerSeeking = false;
 let playerActive = false;
 let partyLive = { active: false, members: [], playback: null, serverOffsetMs: 0, chatMessages: [], chatUnread: 0, chatReady: false };
+let pendingPartyInvite = '';
+let partyInviteReady = false;
+let lastPartyInvite = '';
+let lastPartyInviteAt = 0;
+
+function partyInviteCode(value) {
+  const raw = String(value || '').trim();
+  if (/^[a-z0-9]{6}$/i.test(raw)) return raw.toUpperCase();
+  try {
+    const url = new URL(raw);
+    const match = url.protocol === 'nuvio-rust:' && url.hostname === 'party'
+      ? /^\/([a-z0-9]{6})\/?$/i.exec(url.pathname)
+      : url.protocol === 'https:' && url.hostname === 'nuvio.tv'
+        ? /^\/party\/([a-z0-9]{6})\/?$/i.exec(url.pathname) : null;
+    return match ? match[1].toUpperCase() : '';
+  } catch { return ''; }
+}
+
+async function processPartyInvite() {
+  if (!partyInviteReady || !pendingPartyInvite) return;
+  const code = pendingPartyInvite;
+  pendingPartyInvite = '';
+  await partyJoinByCode(code);
+}
+
+function receivePartyInvite(value) {
+  const code = partyInviteCode(value);
+  if (!code || (code === lastPartyInvite && Date.now() - lastPartyInviteAt < 1500)) return;
+  lastPartyInvite = code;
+  lastPartyInviteAt = Date.now();
+  pendingPartyInvite = code;
+  processPartyInvite().catch(error => showToast(String(error)));
+}
+
+async function initPartyInvites() {
+  if (!window.__TAURI__?.event?.listen) return;
+  await window.__TAURI__.event.listen('deep-link://new-url', event => {
+    for (const url of event.payload || []) receivePartyInvite(url);
+  });
+  const urls = await invoke('party_opened_links').catch(() => []);
+  for (const url of urls || []) receivePartyInvite(url);
+}
 let lastPartyReport = 0;
 let lastPartyReportPos = -1;
 let lastPartyReportPaused = null;
@@ -5883,7 +5922,7 @@ async function partyCreate() {
 }
 
 async function partyJoinByCode(rawCode) {
-  const code = String(rawCode || '').trim().toUpperCase();
+  const code = partyInviteCode(rawCode) || String(rawCode || '').trim().toUpperCase();
   if (code.length < 4) {
     showToast('Informe o código da sala.');
     return;
@@ -6036,7 +6075,8 @@ partyPageInputs().forEach((input, index, all) => {
     }
   });
   input.addEventListener('paste', (event) => {
-    const text = String(event.clipboardData?.getData('text') || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    const pasted = String(event.clipboardData?.getData('text') || '');
+    const text = partyInviteCode(pasted) || pasted.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
     if (!text) return;
     event.preventDefault();
     all.forEach((el, i) => { el.value = text[i] || ''; });
@@ -6825,8 +6865,8 @@ async function handlePlayerUiEvent({ event_type: type, value }) {
   }
   if (type === 'partyCopyInvite') {
     if (partyLive.code) {
-      navigator.clipboard?.writeText(partyLive.code).catch(() => {});
-      notifyPlayerToast(`Código copiado: ${partyLive.code}`);
+      navigator.clipboard?.writeText(`nuvio-rust://party/${partyLive.code}`).catch(() => {});
+      notifyPlayerToast('Link de convite copiado.');
     }
     return;
   }
@@ -7181,6 +7221,8 @@ async function handlePlayerUiEvent({ event_type: type, value }) {
         items: [
           { label: 'Resolução', value: mi.width ? `${mi.width}x${mi.height}` : '-' },
           { label: 'Vídeo', value: (mi.video_codec || '-').toUpperCase() },
+          { label: 'FPS', value: mi.video_fps > 0 ? `${Number(mi.video_fps).toFixed(2)} fps` : 'Indisponível' },
+          { label: 'Bitrate de vídeo', value: mi.video_bitrate > 0 ? `${(Number(mi.video_bitrate) / 1000000).toFixed(2)} Mbps` : 'Indisponível' },
           { label: 'Decodificador', value: mi.hwdec || 'Software' },
           { label: 'Áudio', value: `${(mi.audio_codec || '-').toUpperCase()} (${mi.audio_channels || '-'})` },
         ],
@@ -8510,10 +8552,11 @@ async function enterPictureInPicture() {
   if (!playerActive) return;
   const native = await invoke('player_enter_pip').catch(() => false);
   if (native) {
-    const video = getWebviewVideoEl();
-    if (video) video.play?.().catch(() => {});
     document.getElementById('player-shell')?.classList.add('pip-mode');
-    notifyPlayerToast('Mini player do Android ativo: o vídeo continua fora do app.');
+    return false;
+  }
+  if (isAndroidWebView()) {
+    notifyPlayerToast('Não foi possível abrir o PiP. Confira se o Android permite picture-in-picture para o Nuvio.');
     return false;
   }
   enterMiniPlayer();
@@ -12317,6 +12360,7 @@ document.getElementById('btn-update-install')?.addEventListener('click', async (
       await new Promise((r) => setTimeout(r, 50));
     }
     registerAndroidBackButton();
+    await initPartyInvites().catch(error => console.warn('Convites indisponíveis', error));
     const [settings, authRes] = await Promise.all([
       invoke('load_settings'),
       invoke('get_auth_status'),
