@@ -8013,8 +8013,11 @@ function mountWebviewHtml5Player(req) {
   applyWebviewVideoResizeMode(video, activePlayerCtx?.resizeMode || 0);
 
   let videoDisposed = false;
+  let retryTimer = null;
+  let networkRetried = false;
   video._dispose = () => {
     videoDisposed = true;
+    clearTimeout(retryTimer);
   };
   let isWaiting = true;
   let hasReadyData = false;
@@ -8197,13 +8200,32 @@ function mountWebviewHtml5Player(req) {
   video.addEventListener('error', () => {
     if (videoDisposed || getWebviewVideoEl() !== video || !video.getAttribute('src')) return;
     isWaiting = false;
-    const msg = 'Formato não suportado pelo WebView. Tente outro stream.';
+    const errorCode = video.error?.code;
+    if (errorCode === 1) return;
+    if (errorCode === 2 && !networkRetried) {
+      networkRetried = true;
+      if (statusEl) statusEl.textContent = 'Falha de conexão. Tentando novamente…';
+      retryTimer = setTimeout(() => {
+        if (videoDisposed || getWebviewVideoEl() !== video) return;
+        isWaiting = true;
+        video.load();
+        video.play().catch(() => {});
+      }, 800);
+      return;
+    }
+    const msg = errorCode === 2
+      ? 'Falha de conexão com a fonte. Tente outro stream.'
+      : errorCode === 3
+        ? 'O WebView não conseguiu decodificar este vídeo. Tente outro stream.'
+        : errorCode === 4
+          ? 'Fonte ou formato indisponível para o WebView. Tente outro stream.'
+          : 'Falha ao reproduzir a fonte. Tente outro stream.';
     if (statusEl) statusEl.textContent = msg;
-    notifyStreamSourceFailed();
     if (activePlayerCtx) {
       activePlayerCtx.playbackErrorMessage = msg;
       pushPlayerControls();
     }
+    notifyStreamSourceFailed();
   });
 
   stage.prepend(video);
